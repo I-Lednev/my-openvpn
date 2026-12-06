@@ -115,8 +115,8 @@ public class HeartbeatActivity extends Activity {
         interval.setHint("30");
 
         TextView honest = Ui.text(this,
-                "Пока туннель не реализован, heartbeat всё равно сообщает это честно: "
-                        + "поле tunnel_implemented = false.", 12, Ui.ORANGE);
+                "Heartbeat сообщает реальное состояние движка OpenVPN 3. Пока туннель не "
+                        + "поднят, state будет off или connecting, а не on.", 12, Ui.GREEN);
         honest.setLineSpacing(0, 1.06f);
         card.addView(honest);
         Ui.margins(honest, 0, Ui.dp(this, 12), 0, 0);
@@ -172,7 +172,8 @@ public class HeartbeatActivity extends Activity {
         TextView sample = Ui.text(this,
                 "{\n"
                         + "  \"app\": \"My OpenVPN\",\n"
-                        + "  \"tunnel_implemented\": false,\n"
+                        + "  \"tunnel_implemented\": true,\n"
+                        + "  \"engine\": \"openvpn3\",\n"
                         + "  \"state\": \"on\",\n"
                         + "  \"profile\": \"Дом\",\n"
                         + "  \"server\": {\"host\": \"vpn.example.com\", \"port\": \"1194\", \"proto\": \"UDP\"},\n"

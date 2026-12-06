@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -16,6 +17,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.text.InputType;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -51,6 +53,9 @@ public class MainActivity extends Activity {
     private boolean resumed;
     private String cachedProfileKey = "";
     private String cachedServerSummary = "";
+    private String pendingUser = "";
+    private String pendingPass = "";
+    private String pendingKeyPass = "";
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -69,6 +74,60 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(Ui.BG);
         buildUi();
         requestNotificationPermissionIfNeeded();
+        handleTestIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleTestIntent(intent);
+    }
+
+    /**
+     * Debug-build-only import hook used by the CI emulator test. It is ignored
+     * in the release APK because FLAG_DEBUGGABLE is not set.
+     */
+    private void handleTestIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
+            return;
+        }
+        String b64 = intent.getStringExtra("com.myopenvpn.app.TEST_OVPN_B64");
+        if (b64 == null || b64.trim().isEmpty()) {
+            return;
+        }
+        try {
+            byte[] raw = Base64.decode(b64, Base64.NO_WRAP);
+            String text = new String(raw, "UTF-8");
+            String name = intent.getStringExtra("com.myopenvpn.app.TEST_NAME");
+            String error = OvpnConfig.validate(text);
+            if (error != null) {
+                EngineLog.append("TEST import rejected: " + error);
+                return;
+            }
+            ProfileStore.Profile added = ProfileStore.add(this,
+                    name == null || name.trim().isEmpty() ? "CI test" : name.trim(), text);
+            ProfileStore.setActive(this, added.id);
+            if (intent.getBooleanExtra("com.myopenvpn.app.TEST_SPLIT_DENY", false)) {
+                AppRules.setMode(this, AppRules.MODE_DENY);
+                AppRules.clear(this);
+            }
+            EngineLog.append("TEST profile imported: " + added.name);
+            refreshAll();
+            if (intent.getBooleanExtra("com.myopenvpn.app.TEST_CONNECT", false)) {
+                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        prepareAndConnect(added);
+                    }
+                }, 1000);
+            }
+        } catch (Throwable t) {
+            EngineLog.append("TEST import failed: " + t.getClass().getSimpleName());
+        }
     }
 
     @Override
@@ -101,7 +160,7 @@ public class MainActivity extends Activity {
         TextView title = Ui.title(this, "My OpenVPN");
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView badge = Ui.text(this, "каркас", 11, Ui.PRIMARY);
+        TextView badge = Ui.text(this, "OpenVPN 3", 11, Ui.PRIMARY);
         badge.setTypeface(Typeface.DEFAULT_BOLD);
         badge.setGravity(Gravity.CENTER);
         badge.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
@@ -115,16 +174,16 @@ public class MainActivity extends Activity {
         Ui.margins(subtitle, 0, Ui.dp(this, 3), 0, 0);
 
         LinearLayout warning = Ui.column(this);
-        warning.setBackground(Ui.rounded(Ui.ORANGE_BG, 14, this));
+        warning.setBackground(Ui.rounded(Ui.BLUE_BG, 14, this));
         warning.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
-        TextView warningTitle = Ui.text(this, "Движок OpenVPN не встроен", 14, Ui.ORANGE);
+        TextView warningTitle = Ui.text(this, "Реальный движок OpenVPN 3", 14, Ui.PRIMARY);
         warningTitle.setTypeface(Typeface.DEFAULT_BOLD);
         warning.addView(warningTitle);
         TextView warningText = Ui.text(this,
-                "Приложение создаёт настоящий Android VpnService и применяет правила по приложениям, "
-                        + "но зашифрованного туннеля нет: трафик через VPN не идёт. "
-                        + "Это честный каркас, а не рабочий клиент. Подробности — в README.",
-                13, Ui.ORANGE);
+                "Туннель поднимает нативный OpenVPN 3: TLS, сертификаты и шифрование выполняет "
+                        + "движок. Статус «Подключено» появляется только после события CONNECTED. "
+                        + "Раздельное туннелирование передаётся в VpnService.Builder.",
+                13, Ui.PRIMARY_DARK);
         warningText.setLineSpacing(0, 1.08f);
         warning.addView(warningText);
         root.addView(warning);
@@ -226,6 +285,16 @@ public class MainActivity extends Activity {
             }
         });
 
+        LinearLayout logCard = settingsCard("Журнал движка", "OpenVPN 3: этапы подключения и ошибки");
+        root.addView(logCard);
+        Ui.margins(logCard, 0, Ui.dp(this, 10), 0, 0);
+        logCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showEngineLog();
+            }
+        });
+
         TextView footer = Ui.text(this,
                 "Версия " + versionName() + " · minSdk 33 · без аналитики и трекеров\n"
                         + "Исходники и ограничения: README.md", 11, Ui.MUTED);
@@ -253,7 +322,7 @@ public class MainActivity extends Activity {
         card.addView(row);
         if ("Раздельное туннелирование".equals(title)) {
             splitSummary = summaryView;
-        } else {
+        } else if ("Heartbeat для роутера".equals(title)) {
             heartbeatSummary = summaryView;
         }
         return card;
@@ -272,7 +341,7 @@ public class MainActivity extends Activity {
         ProfileStore.Profile active = ProfileStore.active(this);
 
         if (VpnState.ON.equals(state)) {
-            statusTitle.setText("VPN-интерфейс активен");
+            statusTitle.setText("Подключено");
             statusTitle.setTextColor(Ui.GREEN);
             StringBuilder detail = new StringBuilder();
             detail.append("Профиль: ").append(profile.isEmpty() ? "—" : profile);
@@ -281,14 +350,20 @@ public class MainActivity extends Activity {
                 long sec = Math.max(0, (System.currentTimeMillis() - since) / 1000);
                 detail.append(" · ").append(String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60));
             }
-            long packets = VpnState.packets(this);
-            detail.append("\nПрочитано пакетов интерфейса: ").append(packets)
-                    .append(". Шифрованного туннеля нет — трафик не идёт через VPN.");
+            String tun = VpnState.tunAddress(this);
+            if (!tun.isEmpty()) {
+                detail.append("\nTUN: ").append(tun);
+            }
+            detail.append("\n↓ ").append(formatBytes(VpnState.bytesIn(this)))
+                    .append(" · ↑ ").append(formatBytes(VpnState.bytesOut(this)))
+                    .append(" · пакетов ").append(VpnState.packets(this));
             statusDetail.setText(detail.toString());
         } else if (VpnState.CONNECTING.equals(state)) {
-            statusTitle.setText("Подключение…");
+            boolean reconnect = VpnState.since(this) > 0;
+            statusTitle.setText(reconnect ? "Переподключение…" : "Подключение…");
             statusTitle.setTextColor(Ui.ORANGE);
-            statusDetail.setText(profile.isEmpty() ? "Создание интерфейса" : "Профиль: " + profile);
+            statusDetail.setText((profile.isEmpty() ? "" : "Профиль: " + profile + "\n")
+                    + message);
         } else if (VpnState.ERROR.equals(state)) {
             statusTitle.setText("Ошибка VPN");
             statusTitle.setTextColor(Ui.RED);
@@ -319,6 +394,21 @@ public class MainActivity extends Activity {
             cachedServerSummary = p.parsed().serverSummary();
         }
         return cachedServerSummary;
+    }
+
+    private String formatBytes(long bytes) {
+        if (bytes < 1024) {
+            return bytes + " Б";
+        }
+        double kb = bytes / 1024.0;
+        if (kb < 1024) {
+            return String.format(Locale.US, "%.1f КБ", kb);
+        }
+        double mb = kb / 1024.0;
+        if (mb < 1024) {
+            return String.format(Locale.US, "%.1f МБ", mb);
+        }
+        return String.format(Locale.US, "%.2f ГБ", mb / 1024.0);
     }
 
     private void refreshSettingsSummaries() {
@@ -439,6 +529,18 @@ public class MainActivity extends Activity {
                     "Сначала импортируйте .ovpn (файл или текст) и выберите профиль в списке.");
             return;
         }
+        OvpnConfig cfg = p.parsed();
+        if (cfg.needsUserPass() || cfg.needsKeyPassword()) {
+            showCredentialsDialog(p, cfg);
+            return;
+        }
+        pendingUser = "";
+        pendingPass = "";
+        pendingKeyPass = "";
+        prepareAndConnect(p);
+    }
+
+    private void prepareAndConnect(ProfileStore.Profile p) {
         if (AppRules.MODE_ALLOW.equals(AppRules.mode(this)) && AppRules.selected(this).isEmpty()) {
             showAlert("Не выбрано ни одного приложения",
                     "Сейчас режим «Только выбранные приложения». Отметьте хотя бы одно приложение "
@@ -452,19 +554,133 @@ public class MainActivity extends Activity {
                 startActivityForResult(prep, REQ_VPN);
             } catch (Throwable t) {
                 showAlert("Нет VPN-разрешения", "Система не открыла запрос разрешения VPN: " + t);
+                clearPendingCredentials();
             }
         } else {
             startVpnService();
         }
     }
 
+    private void showCredentialsDialog(final ProfileStore.Profile profile, OvpnConfig cfg) {
+        final boolean needUser = cfg.needsUserPass();
+        final boolean needKey = cfg.needsKeyPassword();
+
+        LinearLayout box = Ui.column(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+        TextView note = Ui.text(this,
+                "Логин, пароль и пароль ключа используются только для этого подключения "
+                        + "и не сохраняются на диск.", 12, Ui.MUTED);
+        note.setLineSpacing(0, 1.06f);
+        box.addView(note);
+
+        final EditText userInput;
+        final EditText passInput;
+        final EditText keyInput;
+        if (needUser) {
+            TextView l1 = Ui.text(this, "Логин", 12, Ui.MUTED);
+            box.addView(l1);
+            Ui.margins(l1, 0, Ui.dp(this, 12), 0, 0);
+            userInput = new EditText(this);
+            userInput.setSingleLine(true);
+            userInput.setInputType(InputType.TYPE_CLASS_TEXT);
+            box.addView(userInput);
+
+            TextView l2 = Ui.text(this, "Пароль", 12, Ui.MUTED);
+            box.addView(l2);
+            Ui.margins(l2, 0, Ui.dp(this, 8), 0, 0);
+            passInput = new EditText(this);
+            passInput.setSingleLine(true);
+            passInput.setInputType(InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            box.addView(passInput);
+        } else {
+            userInput = null;
+            passInput = null;
+        }
+
+        if (needKey) {
+            TextView l3 = Ui.text(this, "Пароль приватного ключа", 12, Ui.MUTED);
+            box.addView(l3);
+            Ui.margins(l3, 0, Ui.dp(this, 12), 0, 0);
+            keyInput = new EditText(this);
+            keyInput.setSingleLine(true);
+            keyInput.setInputType(InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            box.addView(keyInput);
+        } else {
+            keyInput = null;
+        }
+
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Данные для «" + profile.name + "»")
+                .setView(box)
+                .setNegativeButton("Отмена", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        clearPendingCredentials();
+                    }
+                })
+                .setPositiveButton("Подключить", null)
+                .create();
+
+        dialog.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
+            @Override
+            public void onShow(android.content.DialogInterface d) {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (needUser) {
+                            String user = userInput.getText().toString().trim();
+                            if (user.isEmpty()) {
+                                userInput.setError("Введите логин");
+                                return;
+                            }
+                            pendingUser = user;
+                            pendingPass = passInput.getText().toString();
+                        } else {
+                            pendingUser = "";
+                            pendingPass = "";
+                        }
+                        if (needKey) {
+                            String key = keyInput.getText().toString();
+                            if (key.isEmpty()) {
+                                keyInput.setError("Введите пароль ключа");
+                                return;
+                            }
+                            pendingKeyPass = key;
+                        } else {
+                            pendingKeyPass = "";
+                        }
+                        dialog.dismiss();
+                        prepareAndConnect(profile);
+                    }
+                });
+            }
+        });
+        dialog.show();
+    }
+
+    private void clearPendingCredentials() {
+        pendingUser = "";
+        pendingPass = "";
+        pendingKeyPass = "";
+    }
+
     private void startVpnService() {
         try {
             Intent i = new Intent(this, MyVpnService.class);
             i.setAction(MyVpnService.ACTION_CONNECT);
-            VpnState.set(this, VpnState.CONNECTING, "Запуск VPN-сервиса…",
+            if (!pendingUser.isEmpty()) {
+                i.putExtra(MyVpnService.EXTRA_USERNAME, pendingUser);
+                i.putExtra(MyVpnService.EXTRA_PASSWORD, pendingPass);
+            }
+            if (!pendingKeyPass.isEmpty()) {
+                i.putExtra(MyVpnService.EXTRA_KEY_PASSWORD, pendingKeyPass);
+            }
+            VpnState.set(this, VpnState.CONNECTING, "Запуск OpenVPN 3…",
                     VpnState.profile(this));
             startForegroundService(i);
+            clearPendingCredentials();
             refreshStatus();
         } catch (Throwable t) {
             showAlert("Не удалось запустить VPN", String.valueOf(t));
@@ -488,6 +704,7 @@ public class MainActivity extends Activity {
             if (resultCode == RESULT_OK) {
                 startVpnService();
             } else {
+                clearPendingCredentials();
                 Toast.makeText(this, "Разрешение VPN не выдано", Toast.LENGTH_LONG).show();
             }
             return;
@@ -753,6 +970,29 @@ public class MainActivity extends Activity {
         } catch (Throwable t) {
             return "1.0";
         }
+    }
+
+    private void showEngineLog() {
+        TextView view = new TextView(this);
+        view.setText(EngineLog.dump());
+        view.setTextSize(10);
+        view.setTypeface(Typeface.MONOSPACE);
+        view.setTextIsSelectable(true);
+        view.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(view);
+        new AlertDialog.Builder(this)
+                .setTitle("Журнал OpenVPN 3")
+                .setView(scroll)
+                .setNeutralButton("Очистить", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        EngineLog.clear();
+                        Toast.makeText(MainActivity.this, "Журнал очищен", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setPositiveButton("Закрыть", null)
+                .show();
     }
 
     private void showAlert(String title, String message) {

@@ -10,7 +10,8 @@
 param(
     [string]$Sdk = '',
     [string]$Jdk = '',
-    [switch]$Install
+    [switch]$Install,
+    [switch]$Debuggable
 )
 
 if (-not $Sdk) {
@@ -55,6 +56,8 @@ function Invoke-Tool([string]$exe, [string[]]$toolArgs, [string]$name) {
 if (-not (Test-Path (Join-Path $bt 'aapt2.exe'))) { Fail "Android build-tools 34 not found in $Sdk" }
 if (-not (Test-Path $platform)) { Fail "platforms\android-34 not found in $Sdk" }
 if (-not (Test-Path (Join-Path $Jdk 'bin\javac.exe'))) { Fail "JDK not found in $Jdk" }
+$arm64Lib = Join-Path $android 'jniLibs\arm64-v8a\libovpn3.so'
+if (-not (Test-Path $arm64Lib)) { Fail "OpenVPN 3 native library missing: $arm64Lib (run native\build-native.ps1)" }
 
 $env:JAVA_HOME = $Jdk
 
@@ -81,6 +84,9 @@ $maniPath = Join-Path $work 'AndroidManifest.xml'
 $mani = [IO.File]::ReadAllText($maniPath)
 $mani = [regex]::Replace($mani, 'android:versionCode="[^"]*"', 'android:versionCode="' + $vCode + '"')
 $mani = [regex]::Replace($mani, 'android:versionName="[^"]*"', 'android:versionName="' + $vName + '"')
+if ($Debuggable) {
+    $mani = $mani -replace '<application', '<application android:debuggable="true"'
+}
 [IO.File]::WriteAllText($maniPath, $mani, (New-Object Text.UTF8Encoding($false)))
 
 Write-Host "== 2/7 resources ==" -ForegroundColor Cyan
@@ -124,6 +130,21 @@ $stream = $entry.Open()
 $dex = [System.IO.File]::ReadAllBytes((Join-Path $work 'dex\classes.dex'))
 $stream.Write($dex, 0, $dex.Length)
 $stream.Close()
+
+$jniRoot = Join-Path $android 'jniLibs'
+if (Test-Path $jniRoot) {
+    Get-ChildItem $jniRoot -Recurse -Filter '*.so' | ForEach-Object {
+        $rel = $_.FullName.Substring($jniRoot.Length).TrimStart('\', '/').Replace('\', '/')
+        $entryName = 'lib/' + $rel
+        $nativeEntry = $zip.CreateEntry($entryName, [System.IO.Compression.CompressionLevel]::Optimal)
+        $nativeStream = $nativeEntry.Open()
+        $nativeBytes = [System.IO.File]::ReadAllBytes($_.FullName)
+        $nativeStream.Write($nativeBytes, 0, $nativeBytes.Length)
+        $nativeStream.Close()
+        $kb = [math]::Round($nativeBytes.Length / 1KB)
+        Write-Host "   native: $entryName ($kb KB)"
+    }
+}
 $zip.Dispose()
 
 Invoke-Tool (Join-Path $bt 'zipalign.exe') @(
@@ -151,7 +172,7 @@ Invoke-Tool (Join-Path $bt 'apksigner.bat') @(
 Write-Host "== 7/7 verify ==" -ForegroundColor Cyan
 Invoke-Tool (Join-Path $bt 'apksigner.bat') @('verify', '--verbose', (Join-Path $work 'app.apk')) 'apksigner verify' | ForEach-Object { Write-Host $_ }
 
-$apkOut = Join-Path $proj 'my-open-vpn.apk'
+$apkOut = Join-Path $proj ($(if ($Debuggable) { 'my-open-vpn-debug.apk' } else { 'my-open-vpn.apk' }))
 Copy-Item (Join-Path $work 'app.apk') $apkOut -Force
 $size = [math]::Round((Get-Item $apkOut).Length / 1KB)
 Write-Host ""

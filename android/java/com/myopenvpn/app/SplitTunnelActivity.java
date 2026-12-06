@@ -100,9 +100,8 @@ public class SplitTunnelActivity extends Activity {
 
         TextView honest = Ui.text(this,
                 "Правила реально передаются в VpnService.Builder через addAllowedApplication / "
-                        + "addDisallowedApplication, но зашифрованного туннеля нет, поэтому на реальный "
-                        + "интернет-трафик они сейчас не влияют.",
-                12, Ui.ORANGE);
+                        + "addDisallowedApplication при каждом подключении и применяются к TUN "
+                        + "движка OpenVPN 3.", 12, Ui.GREEN);
         honest.setLineSpacing(0, 1.06f);
         root.addView(honest);
         Ui.margins(honest, 0, Ui.dp(this, 8), 0, 0);

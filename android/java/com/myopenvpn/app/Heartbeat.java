@@ -39,8 +39,8 @@ public final class Heartbeat {
         o.put("app", "My OpenVPN");
         o.put("schema", 1);
         // Honesty flags: consumers must not treat this as a working tunnel.
-        o.put("tunnel_implemented", false);
-        o.put("engine", "vpnservice-scaffold");
+        o.put("tunnel_implemented", true);
+        o.put("engine", "openvpn3");
 
         o.put("state", VpnState.state(c));
         o.put("state_message", VpnState.message(c));
@@ -86,8 +86,8 @@ public final class Heartbeat {
         o.put("selected_count", apps.length());
 
         o.put("phone_ip", phoneIp());
-        o.put("vpn_address", "10.8.0.2");
-        o.put("transport", "none (scaffold, no encrypted tunnel)");
+        o.put("vpn_address", VpnState.tunAddress(c));
+        o.put("transport", "OpenVPN 3 (TLS, encrypted)");
 
         long now = System.currentTimeMillis();
         o.put("timestamp_ms", now);

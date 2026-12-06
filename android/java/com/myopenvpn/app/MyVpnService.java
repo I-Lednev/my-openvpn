@@ -9,32 +9,32 @@ import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.net.VpnService;
 import android.os.Build;
-import android.os.ParcelFileDescriptor;
-
-import java.io.FileInputStream;
-import java.util.Set;
+import android.os.Handler;
+import android.os.Looper;
 
 /**
- * VpnService scaffold.
- *
- * HONEST SCOPE: this service creates a real Android TUN interface and applies
- * real per-app allow/disallow rules, but it does NOT contain an OpenVPN
- * implementation. No packet is encrypted, decrypted or forwarded. To avoid
- * breaking the phone's internet access, only the 10.8.0.0/24 route is added;
- * no default route is captured. See README.
+ * Foreground VpnService backed by the real OpenVPN 3 engine.
+ * "Connected" is set only from the engine's CONNECTED event after the TLS
+ * handshake and TUN establishment; there is no synthetic connected state.
  */
 public class MyVpnService extends VpnService {
     public static final String ACTION_CONNECT = "com.myopenvpn.app.action.CONNECT";
     public static final String ACTION_DISCONNECT = "com.myopenvpn.app.action.DISCONNECT";
 
+    public static final String EXTRA_USERNAME = "com.myopenvpn.app.extra.USERNAME";
+    public static final String EXTRA_PASSWORD = "com.myopenvpn.app.extra.PASSWORD";
+    public static final String EXTRA_KEY_PASSWORD = "com.myopenvpn.app.extra.KEY_PASSWORD";
+
     private static final String CHANNEL_ID = "vpn_status";
     private static final int NOTIFICATION_ID = 41;
 
-    private volatile ParcelFileDescriptor tun;
-    private volatile boolean running;
-    private Thread pumpThread;
-    private Thread heartbeatThread;
-    private long packetCount;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private volatile MyOpenVpn3Client client;
+    private volatile boolean stopping;
+    private volatile boolean sessionActive;
+    private volatile long sessionSeq;
+    private Thread engineThread;
+    private Thread trafficThread;
     private String currentProfile = "";
 
     @Override
@@ -47,11 +47,19 @@ public class MyVpnService extends VpnService {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_DISCONNECT.equals(action)) {
-            stopVpn("Отключено пользователем", true);
+            stopTunnel("Отключено пользователем", true);
             return START_NOT_STICKY;
         }
-        startVpn();
+        startTunnel(intent);
         return START_NOT_STICKY;
+    }
+
+    public VpnService.Builder newTunBuilder() {
+        return new Builder();
+    }
+
+    public boolean isStopping() {
+        return stopping;
     }
 
     private void createChannel() {
@@ -61,20 +69,24 @@ public class MyVpnService extends VpnService {
         }
         NotificationChannel ch = new NotificationChannel(
                 CHANNEL_ID, "Состояние VPN", NotificationManager.IMPORTANCE_LOW);
-        ch.setDescription("Постоянное уведомление о состоянии VPN-интерфейса");
+        ch.setDescription("Постоянное уведомление о состоянии VPN-туннеля");
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
     }
 
-    private void startVpn() {
-        if (running) {
+    private void startTunnel(Intent intent) {
+        if (sessionActive) {
+            EngineLog.append("Connect ignored: session already active");
             return;
         }
-        // Must be foreground immediately: the activity uses startForegroundService().
+        sessionActive = true;
+        stopping = false;
+        final long seq = ++sessionSeq;
+
         try {
-            startForegroundCompat(buildNotification(
-                    "My OpenVPN", "Подготовка VPN-интерфейса…", true));
+            startForegroundCompat(buildNotification("Подготовка…", "Запуск OpenVPN 3", true));
         } catch (Throwable t) {
+            sessionActive = false;
             VpnState.set(this, VpnState.ERROR,
                     "Не удалось запустить foreground-сервис: " + t.getClass().getSimpleName(), "");
             stopSelf();
@@ -83,190 +95,255 @@ public class MyVpnService extends VpnService {
 
         ProfileStore.Profile profile = ProfileStore.active(this);
         if (profile == null) {
-            fail("Нет активного профиля. Импортируйте .ovpn и выберите его.", "");
+            engineFailure("Нет активного профиля. Импортируйте .ovpn и выберите профиль.");
             return;
         }
         currentProfile = profile.name;
 
-        String mode = AppRules.mode(this);
-        Set<String> selected = AppRules.selected(this);
-        if (AppRules.MODE_ALLOW.equals(mode) && selected.isEmpty()) {
-            fail("Режим «только выбранные», но ни одно приложение не отмечено. "
-                    + "Подключение отменено, чтобы не направить весь трафик в VPN.", profile.name);
+        if (AppRules.MODE_ALLOW.equals(AppRules.mode(this)) && AppRules.selected(this).isEmpty()) {
+            engineFailure("Режим «только выбранные», но ни одно приложение не отмечено. "
+                    + "Подключение отменено, чтобы не направить весь трафик в VPN.");
             return;
         }
 
-        VpnState.set(this, VpnState.CONNECTING, "Создание VPN-интерфейса…", profile.name);
-        startForegroundCompat(buildNotification(
-                "Подключение…",
-                profile.name + " · " + profile.parsed().serverSummary(),
-                true));
+        final VpnCredentials credentials = readCredentials(intent);
+        VpnState.set(this, VpnState.CONNECTING, "Инициализация OpenVPN 3…", profile.name);
+        EngineLog.append("=== Connect: " + profile.name + " ===");
 
-        int applied = 0;
-        int skipped = 0;
-        try {
-            Builder b = new Builder();
-            b.setSession("My OpenVPN");
-            b.setMtu(1500);
-            b.addAddress("10.8.0.2", 32);
-            // Deliberately no default route: there is no tunnel implementation.
-            // Capturing all traffic would break internet access while connected.
-            b.addRoute("10.8.0.0", 24);
-            b.setBlocking(true);
-
-            if (AppRules.MODE_ALLOW.equals(mode)) {
-                for (String pkg : selected) {
-                    try {
-                        b.addAllowedApplication(pkg);
-                        applied++;
-                    } catch (Exception e) {
-                        skipped++;
+        final String config = profile.config;
+        final String profileName = profile.name;
+        engineThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                MyOpenVpn3Client c = new MyOpenVpn3Client(
+                        MyVpnService.this, profileName, config, credentials);
+                client = c;
+                try {
+                    if (!c.prepare()) {
+                        if (!stopping) {
+                            engineFailure(c.getPrepareError());
+                        }
+                        return;
+                    }
+                    if (stopping) {
+                        return;
+                    }
+                    c.runSession();
+                } catch (Throwable t) {
+                    if (!stopping) {
+                        engineFailure("OpenVPN 3 thread: " + t.getClass().getSimpleName()
+                                + (t.getMessage() == null ? "" : ": " + t.getMessage()));
+                    }
+                } finally {
+                    if (client == c) {
+                        client = null;
                     }
                 }
-                if (applied == 0) {
-                    fail("Ни одно из выбранных приложений не установлено. "
-                            + "Проверьте список в разделе «Раздельное туннелирование».", profile.name);
+            }
+        }, "openvpn3-engine");
+        engineThread.start();
+    }
+
+    private VpnCredentials readCredentials(Intent intent) {
+        if (intent == null) {
+            return null;
+        }
+        String user = intent.getStringExtra(EXTRA_USERNAME);
+        String pass = intent.getStringExtra(EXTRA_PASSWORD);
+        String key = intent.getStringExtra(EXTRA_KEY_PASSWORD);
+        if ((user == null || user.isEmpty()) && (key == null || key.isEmpty())) {
+            return null;
+        }
+        return new VpnCredentials(user, pass, key);
+    }
+
+    /* ---------- callbacks from the engine thread / main thread ---------- */
+
+    public void engineConnected(String info) {
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (stopping) {
                     return;
                 }
-            } else {
-                for (String pkg : selected) {
-                    try {
-                        b.addDisallowedApplication(pkg);
-                        applied++;
-                    } catch (Exception e) {
-                        skipped++;
-                    }
-                }
+                VpnState.set(MyVpnService.this, VpnState.ON, "TLS-туннель установлен", currentProfile);
+                EngineLog.append("STATE: CONNECTED");
+                updateNotification("Подключено", currentProfile + " · трафик шифруется");
+                startTrafficPolling();
             }
-
-            ParcelFileDescriptor fd = b.establish();
-            if (fd == null) {
-                fail("Система не выдала VPN-интерфейс (establish() вернул null).", profile.name);
-                return;
-            }
-            tun = fd;
-            running = true;
-            packetCount = 0;
-            VpnState.setPackets(this, 0);
-
-            String split = AppRules.MODE_ALLOW.equals(mode)
-                    ? "только " + applied + " выбранных"
-                    : "все, кроме " + applied + " выбранных";
-            if (skipped > 0) {
-                split += ", пропущено " + skipped;
-            }
-            VpnState.set(this, VpnState.ON,
-                    "Интерфейс создан. Правила: " + split
-                            + ". Шифрованного туннеля нет (каркас).",
-                    profile.name);
-            startForegroundCompat(buildNotification(
-                    "VPN-интерфейс активен",
-                    profile.name + " · " + split + " · туннель не реализован",
-                    true));
-
-            startPump(fd);
-            startHeartbeat();
-        } catch (SecurityException se) {
-            fail("Нет разрешения Android на VPN. Подключитесь заново и подтвердите запрос.", profile.name);
-        } catch (Throwable t) {
-            fail("Не удалось создать VPN-интерфейс: " + t.getClass().getSimpleName()
-                    + (t.getMessage() == null ? "" : " — " + t.getMessage()), profile.name);
-        }
+        });
     }
 
-    private void startPump(final ParcelFileDescriptor fd) {
-        pumpThread = new Thread(new Runnable() {
+    public void engineStage(String name, String info) {
+        final String stage = name == null ? "" : name;
+        final String detail = info == null ? "" : info;
+        mainHandler.post(new Runnable() {
             @Override
             public void run() {
-                byte[] buf = new byte[32767];
-                try {
-                    FileInputStream in = new FileInputStream(fd.getFileDescriptor());
-                    while (running) {
-                        int n = in.read(buf);
-                        if (n < 0) {
-                            break;
-                        }
-                        packetCount++;
-                        if ((packetCount & 0x3F) == 0) {
-                            VpnState.setPackets(MyVpnService.this, packetCount);
-                        }
-                    }
-                } catch (Throwable ignored) {
-                    // Closing the descriptor from stopVpn() is the normal exit path.
+                if (stopping) {
+                    return;
                 }
+                String current = VpnState.state(MyVpnService.this);
+                if (VpnState.ON.equals(current)) {
+                    if ("RECONNECTING".equals(stage) || "CONNECTION_TIMEOUT".equals(stage)) {
+                        VpnState.set(MyVpnService.this, VpnState.CONNECTING,
+                                "Переподключение: " + stage, currentProfile);
+                        updateNotification("Переподключение…", currentProfile);
+                    }
+                    return;
+                }
+                String human = stageText(stage);
+                String message = human + (detail.isEmpty() ? "" : " · " + detail);
+                VpnState.set(MyVpnService.this, VpnState.CONNECTING, message, currentProfile);
+                updateNotification("Подключение…", human);
             }
-        }, "vpn-pump");
-        pumpThread.start();
+        });
     }
 
-    private void startHeartbeat() {
-        final HeartbeatConfig cfg = HeartbeatConfig.load(this);
-        if (!cfg.enabled) {
+    public void engineHint(String line) {
+        final String text = line == null ? "" : line.trim();
+        if (text.isEmpty()) {
             return;
         }
-        heartbeatThread = new Thread(new Runnable() {
+        mainHandler.post(new Runnable() {
             @Override
             public void run() {
-                while (running) {
+                if (stopping || VpnState.ON.equals(VpnState.state(MyVpnService.this))) {
+                    return;
+                }
+                VpnState.set(MyVpnService.this, VpnState.CONNECTING,
+                        text.length() > 220 ? text.substring(0, 220) + "…" : text, currentProfile);
+            }
+        });
+    }
+
+    public void engineTunEstablished(final String address) {
+        VpnState.setTunAddress(this, address);
+        EngineLog.append("TUN address: " + address);
+    }
+
+    public void engineTraffic(final long bytesIn, final long bytesOut, final long packets) {
+        VpnState.setTraffic(this, bytesIn, bytesOut, packets);
+    }
+
+    public void engineFailure(final String message) {
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (stopping) {
+                    return;
+                }
+                stopping = true;
+                sessionActive = false;
+                EngineLog.append("FAILURE: " + message);
+                VpnState.set(MyVpnService.this, VpnState.ERROR, message, currentProfile);
+                MyOpenVpn3Client c = client;
+                if (c != null) {
                     try {
-                        String result = Heartbeat.send(MyVpnService.this);
-                        saveHeartbeatResult("OK: " + result);
-                    } catch (Throwable t) {
-                        saveHeartbeatResult("Ошибка: " + t.getClass().getSimpleName()
-                                + (t.getMessage() == null ? "" : " — " + t.getMessage()));
+                        c.stop();
+                    } catch (Throwable ignored) {
                     }
-                    if (!running) {
+                }
+                try {
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                } catch (Throwable ignored) {
+                }
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.notify(NOTIFICATION_ID, buildNotification("Ошибка VPN", message, false));
+                }
+                stopSelf();
+            }
+        });
+    }
+
+    public void engineFinished() {
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (stopping) {
+                    return;
+                }
+                stopping = true;
+                sessionActive = false;
+                VpnState.set(MyVpnService.this, VpnState.OFF,
+                        "Соединение завершено движком", currentProfile);
+                EngineLog.append("STATE: session finished");
+                try {
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                } catch (Throwable ignored) {
+                }
+                stopSelf();
+            }
+        });
+    }
+
+    private void startTrafficPolling() {
+        if (trafficThread != null && trafficThread.isAlive()) {
+            return;
+        }
+        final long seq = sessionSeq;
+        trafficThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (!stopping && seq == sessionSeq) {
+                    MyOpenVpn3Client c = client;
+                    if (c == null) {
                         break;
                     }
+                    c.pollTraffic();
                     try {
-                        Thread.sleep(Math.max(5, cfg.intervalSec) * 1000L);
+                        Thread.sleep(1000);
                     } catch (InterruptedException e) {
                         break;
                     }
                 }
             }
-        }, "vpn-heartbeat");
-        heartbeatThread.start();
+        }, "openvpn3-traffic");
+        trafficThread.start();
     }
 
-    private void saveHeartbeatResult(String text) {
-        SharedPreferences p = getSharedPreferences("heartbeat_config", MODE_PRIVATE);
-        p.edit()
-                .putString("last_result", text)
-                .putLong("last_time", System.currentTimeMillis())
-                .apply();
+    private String stageText(String name) {
+        switch (name) {
+            case "RESOLVE":
+                return "DNS-резолвинг сервера";
+            case "TCP_CONNECT":
+                return "TCP-соединение";
+            case "UDP_CONNECT":
+                return "UDP-соединение";
+            case "TLS_CONNECT":
+                return "TLS-рукопожатие";
+            case "AUTH":
+                return "Аутентификация";
+            case "GET_CONFIG":
+            case "PUSH_REQUEST":
+                return "Получение конфигурации сервера";
+            case "RECONNECTING":
+                return "Переподключение";
+            case "CONNECTION_TIMEOUT":
+                return "Таймаут соединения";
+            case "DISCONNECTED":
+                return "Соединение закрыто";
+            default:
+                return name;
+        }
     }
 
-    private void stopVpn(String message, boolean sendFinalHeartbeat) {
-        boolean wasRunning = running;
-        running = false;
-        ParcelFileDescriptor fd = tun;
-        tun = null;
-        if (fd != null) {
+    /* ---------- stop / lifecycle ---------- */
+
+    private void stopTunnel(String message, boolean finalHeartbeat) {
+        stopping = true;
+        sessionActive = false;
+        MyOpenVpn3Client c = client;
+        if (c != null) {
             try {
-                fd.close();
+                c.stop();
             } catch (Throwable ignored) {
             }
         }
-        if (pumpThread != null) {
-            pumpThread.interrupt();
-            pumpThread = null;
-        }
-        if (heartbeatThread != null) {
-            heartbeatThread.interrupt();
-            heartbeatThread = null;
-        }
-
-        String profile = currentProfile;
-        if (profile == null || profile.isEmpty()) {
-            profile = VpnState.profile(this);
-        }
-        if (wasRunning || VpnState.active(this)) {
-            VpnState.set(this, VpnState.OFF, message, profile);
-        }
-
-        // Best-effort final state report after the state has become "off".
-        if (sendFinalHeartbeat && HeartbeatConfig.load(this).enabled) {
+        VpnState.set(this, VpnState.OFF, message, currentProfile);
+        EngineLog.append("Stop: " + message);
+        if (finalHeartbeat && HeartbeatConfig.load(this).enabled) {
             new Thread(new Runnable() {
                 @Override
                 public void run() {
@@ -278,7 +355,6 @@ public class MyVpnService extends VpnService {
                 }
             }, "vpn-heartbeat-final").start();
         }
-
         try {
             stopForeground(STOP_FOREGROUND_REMOVE);
         } catch (Throwable ignored) {
@@ -286,26 +362,51 @@ public class MyVpnService extends VpnService {
         stopSelf();
     }
 
-    private void fail(String message, String profile) {
-        running = false;
-        ParcelFileDescriptor fd = tun;
-        tun = null;
-        if (fd != null) {
+    private void saveHeartbeatResult(String text) {
+        SharedPreferences p = getSharedPreferences("heartbeat_config", MODE_PRIVATE);
+        p.edit().putString("last_result", text)
+                .putLong("last_time", System.currentTimeMillis()).apply();
+    }
+
+    @Override
+    public void onRevoke() {
+        stopTunnel("VPN отключён системой или другим VPN-приложением", true);
+        super.onRevoke();
+    }
+
+    @Override
+    public void onDestroy() {
+        stopping = true;
+        sessionActive = false;
+        MyOpenVpn3Client c = client;
+        if (c != null) {
             try {
-                fd.close();
+                c.stop();
             } catch (Throwable ignored) {
             }
         }
-        VpnState.set(this, VpnState.ERROR, message, profile);
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-        } catch (Throwable ignored) {
+        if (trafficThread != null) {
+            trafficThread.interrupt();
+            trafficThread = null;
         }
+        if (engineThread != null) {
+            engineThread.interrupt();
+            engineThread = null;
+        }
+        String state = VpnState.state(this);
+        if (VpnState.ON.equals(state) || VpnState.CONNECTING.equals(state)) {
+            VpnState.set(this, VpnState.OFF, "VPN-сервис остановлен", currentProfile);
+        }
+        super.onDestroy();
+    }
+
+    /* ---------- notification ---------- */
+
+    private void updateNotification(String title, String text) {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null) {
-            nm.notify(NOTIFICATION_ID, buildNotification("Ошибка VPN", message, false));
+            nm.notify(NOTIFICATION_ID, buildNotification(title, text, true));
         }
-        stopSelf();
     }
 
     private Notification buildNotification(String title, String text, boolean ongoing) {
@@ -320,7 +421,7 @@ public class MyVpnService extends VpnService {
 
         Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(title)
+                .setContentTitle("My OpenVPN · " + title)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(content)
@@ -340,37 +441,5 @@ public class MyVpnService extends VpnService {
         } else {
             startForeground(NOTIFICATION_ID, n);
         }
-    }
-
-    @Override
-    public void onRevoke() {
-        stopVpn("VPN отключён системой или другим VPN-приложением", true);
-        super.onRevoke();
-    }
-
-    @Override
-    public void onDestroy() {
-        running = false;
-        ParcelFileDescriptor fd = tun;
-        tun = null;
-        if (fd != null) {
-            try {
-                fd.close();
-            } catch (Throwable ignored) {
-            }
-        }
-        if (pumpThread != null) {
-            pumpThread.interrupt();
-            pumpThread = null;
-        }
-        if (heartbeatThread != null) {
-            heartbeatThread.interrupt();
-            heartbeatThread = null;
-        }
-        String state = VpnState.state(this);
-        if (VpnState.ON.equals(state) || VpnState.CONNECTING.equals(state)) {
-            VpnState.set(this, VpnState.OFF, "VPN-сервис остановлен системой", VpnState.profile(this));
-        }
-        super.onDestroy();
     }
 }

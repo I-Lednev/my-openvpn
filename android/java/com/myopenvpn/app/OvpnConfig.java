@@ -20,6 +20,8 @@ public final class OvpnConfig {
     public boolean hasTlsAuth = false;
     public boolean hasTlsCrypt = false;
     public boolean hasConnectionBlock = false;
+    public boolean keyEncrypted = false;
+    public boolean externalFiles = false;
     public int remoteCount = 0;
 
     private OvpnConfig() {
@@ -63,6 +65,9 @@ public final class OvpnConfig {
                 continue;
             }
             if (!block.isEmpty()) {
+                if (block.startsWith("key") && line.contains("ENCRYPTED")) {
+                    cfg.keyEncrypted = true;
+                }
                 continue;
             }
             if (line.startsWith("#") || line.startsWith(";")) {
@@ -98,6 +103,13 @@ public final class OvpnConfig {
                 cfg.cipher = parts[1];
             } else if ("auth-user-pass".equals(key)) {
                 cfg.authUserPass = true;
+                if (parts.length >= 2) {
+                    cfg.externalFiles = true;
+                }
+            } else if (("ca".equals(key) || "cert".equals(key) || "key".equals(key)
+                    || "tls-auth".equals(key) || "tls-crypt".equals(key) || "tls-crypt-v2".equals(key))
+                    && parts.length >= 2) {
+                cfg.externalFiles = true;
             } else if ("connection".equals(key)) {
                 cfg.hasConnectionBlock = true;
             }
@@ -156,6 +168,14 @@ public final class OvpnConfig {
             sb.append(" · +").append(remoteCount - 1).append(" remote");
         }
         return sb.toString();
+    }
+
+    public boolean needsUserPass() {
+        return authUserPass;
+    }
+
+    public boolean needsKeyPassword() {
+        return keyEncrypted;
     }
 
     public String inlineSummary() {

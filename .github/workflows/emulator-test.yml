@@ -1,0 +1,200 @@
+name: emulator-engine-test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install build tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null
+
+      - name: Build debuggable APK
+        run: |
+          chmod +x build-linux.sh
+          ./build-linux.sh --debug
+
+      - name: Start local OpenVPN server
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openvpn
+          mkdir -p /tmp/openvpn-ci
+          cd /tmp/openvpn-ci
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt \
+            -days 2 -subj "/CN=MyOpenVPN CI CA" \
+            -addext "basicConstraints=critical,CA:TRUE" \
+            -addext "keyUsage=critical,keyCertSign,cRLSign" >/dev/null 2>&1
+          openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr \
+            -subj "/CN=MyOpenVPN CI Server" >/dev/null 2>&1
+          printf "extendedKeyUsage=serverAuth\nsubjectAltName=IP:10.0.2.2\n" > server.ext
+          openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+            -out server.crt -days 2 -sha256 -extfile server.ext >/dev/null 2>&1
+          openssl req -newkey rsa:2048 -nodes -keyout client.key -out client.csr \
+            -subj "/CN=MyOpenVPN CI Client" >/dev/null 2>&1
+          printf "extendedKeyUsage=clientAuth\n" > client.ext
+          openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+            -out client.crt -days 2 -sha256 -extfile client.ext >/dev/null 2>&1
+          openvpn --genkey secret ta.key >/dev/null 2>&1
+
+          cat > server.conf <<'EOF'
+          dev tun
+          proto udp
+          port 1194
+          ca ca.crt
+          cert server.crt
+          key server.key
+          dh none
+          tls-crypt ta.key
+          server 10.8.0.0 255.255.255.0
+          ifconfig-pool-persist /tmp/openvpn-ci/ipp.txt
+          push "redirect-gateway def1"
+          push "dhcp-option DNS 1.1.1.1"
+          keepalive 10 60
+          data-ciphers AES-256-GCM:AES-128-GCM
+          auth SHA256
+          persist-key
+          persist-tun
+          verb 4
+          EOF
+          sed -i 's/^[[:space:]]*//' server.conf
+          sudo sysctl -w net.ipv4.ip_forward=1 >/dev/null
+          sudo openvpn --config server.conf --daemon \
+            --log /tmp/openvpn-ci/server.log --writepid /tmp/openvpn-ci/server.pid || true
+          sleep 5
+          sudo cat /tmp/openvpn-ci/server.log || true
+
+          {
+            echo "client"
+            echo "dev tun"
+            echo "proto udp4"
+            echo "remote 10.0.2.2 1194"
+            echo "remote-cert-tls server"
+            echo "auth SHA256"
+            echo "data-ciphers AES-256-GCM:AES-128-GCM"
+            echo "verb 4"
+            echo "<ca>"
+            cat ca.crt
+            echo "</ca>"
+            echo "<cert>"
+            cat client.crt
+            echo "</cert>"
+            echo "<key>"
+            cat client.key
+            echo "</key>"
+            echo "<tls-crypt>"
+            cat ta.key
+            echo "</tls-crypt>"
+          } > client.ovpn
+          sed -i 's/^[[:space:]]*//' client.ovpn
+          wc -c client.ovpn
+
+      - name: Run app on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+            -camera-back none -camera-front none
+          script: |
+            set -uo pipefail
+            mkdir -p ci-artifacts
+            adb wait-for-device
+            adb shell settings put global window_animation_scale 0 || true
+            adb install -r my-open-vpn-debug.apk
+            adb shell pm grant com.myopenvpn.app android.permission.POST_NOTIFICATIONS || true
+            adb shell appops set com.myopenvpn.app ACTIVATE_VPN allow || true
+            adb logcat -c || true
+
+            B64="$(base64 -w0 /tmp/openvpn-ci/client.ovpn)"
+            adb shell am force-stop com.myopenvpn.app || true
+            adb shell am start -W -n com.myopenvpn.app/.MainActivity \
+              --es com.myopenvpn.app.TEST_OVPN_B64 "$B64" \
+              --es com.myopenvpn.app.TEST_NAME "CI local server" \
+              --ez com.myopenvpn.app.TEST_CONNECT true \
+              --ez com.myopenvpn.app.TEST_SPLIT_DENY true
+
+            # Tap the Android VPN consent dialog if appops did not bypass it.
+            for i in $(seq 1 20); do
+              adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+              adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null || true
+              COORDS="$(python3 - <<'PY' 2>/dev/null || true
+import re
+try:
+    s = open('/tmp/ui.xml', encoding='utf-8', errors='ignore').read()
+except Exception:
+    raise SystemExit
+for m in re.finditer(r'text="(OK|Allow|Разрешить|Continue)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', s):
+    x1, y1, x2, y2 = map(int, m.groups()[1:])
+    print((x1 + x2) // 2, (y1 + y2) // 2)
+    break
+PY
+)"
+              if [ -n "${COORDS:-}" ]; then
+                adb shell input tap $COORDS || true
+              fi
+              if adb logcat -d -s MyOpenVPN:I '*:S' 2>/dev/null | grep -qE 'STATE: CONNECTED|FAILURE:'; then
+                break
+              fi
+              sleep 1
+            done
+
+            for i in $(seq 1 30); do
+              adb logcat -d -s MyOpenVPN:I '*:S' > ci-artifacts/logcat.txt 2>/dev/null || true
+              if grep -q 'STATE: CONNECTED' ci-artifacts/logcat.txt; then
+                break
+              fi
+              if grep -q 'FAILURE:' ci-artifacts/logcat.txt; then
+                break
+              fi
+              sleep 2
+            done
+
+            adb exec-out screencap -p > ci-artifacts/screen.png 2>/dev/null || true
+            adb shell dumpsys activity services com.myopenvpn.app > ci-artifacts/service.txt 2>/dev/null || true
+            adb shell ip addr > ci-artifacts/ip-addr.txt 2>/dev/null || true
+            adb shell ip route > ci-artifacts/ip-route.txt 2>/dev/null || true
+            adb shell ping -c 3 -W 2 10.8.0.1 > ci-artifacts/ping.txt 2>&1 || true
+            adb logcat -d > ci-artifacts/logcat-full.txt 2>/dev/null || true
+
+            echo "===== app log ====="
+            cat ci-artifacts/logcat.txt || true
+            echo "===== ping ====="
+            cat ci-artifacts/ping.txt || true
+            echo "===== server ====="
+            sudo cat /tmp/openvpn-ci/server.log || true
+
+            if grep -q 'UnsatisfiedLinkError\|No implementation found' ci-artifacts/logcat-full.txt; then
+              echo "ENGINE LOADING FAILED"
+              exit 1
+            fi
+            grep -q 'Engine: OpenVPN 3' ci-artifacts/logcat.txt || { echo "missing engine version"; exit 1; }
+            grep -qE 'EVENT (RESOLVE|UDP_CONNECT|TCP_CONNECT|TLS_CONNECT|AUTH)' ci-artifacts/logcat.txt || { echo "no network/auth stage"; exit 1; }
+            grep -q 'TUN established' ci-artifacts/logcat.txt || { echo "no TUN established"; exit 1; }
+            grep -q 'STATE: CONNECTED' ci-artifacts/logcat.txt || { echo "engine did not reach CONNECTED"; exit 1; }
+            echo "EMULATOR ENGINE TEST PASSED"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-evidence
+          path: ci-artifacts/
+          if-no-files-found: warn
