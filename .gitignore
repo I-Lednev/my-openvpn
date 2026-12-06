@@ -1,0 +1,14 @@
+# Build output
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Local tooling
+local.properties
+.gradle/
+build/
+classes/
+dex/
+*.iml
+.idea/

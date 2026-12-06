@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">My OpenVPN</string>
+    <string name="split_title">Раздельное туннелирование</string>
+    <string name="heartbeat_title">Heartbeat для роутера</string>
+</resources>
