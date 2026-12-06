@@ -236,6 +236,8 @@ my-open-vpn/
       Ui.java                  программные View без AndroidX
     res/                       иконки, строки, тема
   tools/heartbeat_receiver.py  пример LAN-приёмника
+  tools/OvpnParserTest.java    desktop-тесты парсера
+  tools/verify.ps1             подпись/манифест/парсер/изоляция правил
   build.ps1                    сборка APK без Gradle
   publish.ps1                  git + GitHub release
   version.txt
@@ -252,6 +254,15 @@ my-open-vpn/
 - Парсер `.ovpn`: 18 desktop-проверок (обычный конфиг, TCP, `<connection>`,
   inline-сертификаты, отказ для мусора) — все прошли.
 - В APK присутствуют `classes.dex`, ресурсы и подпись.
+
+Повторить все доступные проверки одной командой:
+
+```powershell
+.\tools\verify.ps1
+```
+
+Скрипт проверяет подпись, манифест (пакет/minSdk/targetSdk), парсер и то, что
+хранилище профилей и глобальные правила не ссылаются друг на друга.
 
 **Не проверено:** запуск UI и VPN-сервиса на реальном Android-устройстве,
 реальное подключение к OpenVPN-серверу, влияние per-app правил на трафик.
