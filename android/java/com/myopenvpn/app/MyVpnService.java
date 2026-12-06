@@ -115,28 +115,30 @@ public class MyVpnService extends VpnService {
         engineThread = new Thread(new Runnable() {
             @Override
             public void run() {
-                MyOpenVpn3Client c = new MyOpenVpn3Client(
-                        MyVpnService.this, profileName, config, credentials);
-                client = c;
                 try {
-                    if (!c.prepare()) {
-                        if (!stopping) {
-                            engineFailure(c.getPrepareError());
+                    MyOpenVpn3Client c = new MyOpenVpn3Client(
+                            MyVpnService.this, profileName, config, credentials);
+                    client = c;
+                    try {
+                        if (!c.prepare()) {
+                            if (!stopping) {
+                                engineFailure(c.getPrepareError());
+                            }
+                            return;
                         }
-                        return;
+                        if (stopping) {
+                            return;
+                        }
+                        c.runSession();
+                    } finally {
+                        if (client == c) {
+                            client = null;
+                        }
                     }
-                    if (stopping) {
-                        return;
-                    }
-                    c.runSession();
                 } catch (Throwable t) {
                     if (!stopping) {
-                        engineFailure("OpenVPN 3 thread: " + t.getClass().getSimpleName()
+                        engineFailure("OpenVPN 3 engine load/start: " + t.getClass().getSimpleName()
                                 + (t.getMessage() == null ? "" : ": " + t.getMessage()));
-                    }
-                } finally {
-                    if (client == c) {
-                        client = null;
                     }
                 }
             }

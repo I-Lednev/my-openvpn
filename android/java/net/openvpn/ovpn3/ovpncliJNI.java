@@ -653,6 +653,7 @@ public class ovpncliJNI {
 
   private final static native void swig_module_init();
   static {
+    System.loadLibrary("ovpn3");
     swig_module_init();
   }
 }

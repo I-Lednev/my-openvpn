@@ -43,7 +43,7 @@ $asset = Join-Path $out "My-OpenVPN-$name.apk"
 Copy-Item $apk $asset -Force
 
 if (-not $Notes) {
-    $Notes = "My OpenVPN $name`n`nSigned APK for Android 13+. See README.md for limitations: this build is an honest VpnService scaffold without an OpenVPN engine."
+    $Notes = "My OpenVPN $name`n`nReal OpenVPN 3 engine (native libovpn3 for arm64-v8a, armeabi-v7a and x86_64), profiles, global per-app split tunneling and optional router heartbeat.`n`nVerified on an Android 13 emulator with a real .ovpn profile: TLS 1.3, certificate auth, TUN, internet traffic through the tunnel, allowlist/denylist UIDs and clean disconnect. See README.md for limitations and exact verification evidence. Test server details are not published."
 }
 $notesFile = Join-Path $out 'notes.md'
 [IO.File]::WriteAllText($notesFile, $Notes, (New-Object Text.UTF8Encoding($false)))

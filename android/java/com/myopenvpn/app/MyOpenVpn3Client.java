@@ -39,6 +39,10 @@ import java.util.TreeMap;
  * routes/DNS, socket protection and the global per-app rules.
  */
 public final class MyOpenVpn3Client extends ClientAPI_OpenVPNClient {
+    static {
+        System.loadLibrary("ovpn3");
+    }
+
     private static final class Route {
         final String address;
         final int prefix;
@@ -260,6 +264,18 @@ public final class MyOpenVpn3Client extends ClientAPI_OpenVPNClient {
         } else {
             service.engineStage(name, info);
         }
+    }
+
+    @Override
+    public boolean socket_protect(int socket, String remote, boolean ipv6) {
+        boolean ok;
+        try {
+            ok = service.protect(socket);
+        } catch (Throwable t) {
+            ok = false;
+        }
+        EngineLog.append("socket_protect " + safe(remote) + " -> " + ok);
+        return ok;
     }
 
     @Override

@@ -111,7 +111,12 @@ public class MainActivity extends Activity {
             ProfileStore.Profile added = ProfileStore.add(this,
                     name == null || name.trim().isEmpty() ? "CI test" : name.trim(), text);
             ProfileStore.setActive(this, added.id);
-            if (intent.getBooleanExtra("com.myopenvpn.app.TEST_SPLIT_DENY", false)) {
+            String allowPkg = intent.getStringExtra("com.myopenvpn.app.TEST_ALLOW_PACKAGE");
+            if (allowPkg != null && !allowPkg.trim().isEmpty()) {
+                AppRules.setMode(this, AppRules.MODE_ALLOW);
+                AppRules.clear(this);
+                AppRules.setSelected(this, allowPkg.trim(), true);
+            } else if (intent.getBooleanExtra("com.myopenvpn.app.TEST_SPLIT_DENY", false)) {
                 AppRules.setMode(this, AppRules.MODE_DENY);
                 AppRules.clear(this);
             }

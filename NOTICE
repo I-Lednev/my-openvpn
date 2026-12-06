@@ -1,0 +1,45 @@
+My OpenVPN
+==========
+
+This application combines original code (profiles, UI, global per-app rules,
+heartbeat, VpnService integration) with the following third-party components.
+
+Native engine
+-------------
+
+OpenVPN 3 Core Library
+  https://github.com/OpenVPN/openvpn3
+  License: MPL-2.0 OR AGPL-3.0-only, with the OpenVPN OpenSSL exception.
+  Source revision used by the native build:
+  29f38575603890ca908551d3240406d089b0f4d0 (schwabe/openvpn3 fork).
+  The corresponding source is available from the pinned upstream repository
+  and is fetched by native/build-native.ps1.
+
+OpenSSL
+  https://www.openssl.org/
+  License: Apache-2.0 (OpenSSL 3+ / the version bundled in the pinned source).
+  Source revision: b280e0c0c81ce6f8d5291c1f8efb6712c357c28a.
+
+lzo, lz4, fmt, asio
+  lzo: GPL-2.0; lz4: BSD-2-Clause; fmt: MIT; asio: Boost Software License 1.0.
+  These are linked statically into libovpn3.so by the ics-openvpn CMake build.
+
+SWIG-generated Java bindings
+  Generated from OpenVPN 3's ovpncli.i by SWIG 4.5.1.
+  The bindings are derived from the OpenVPN 3 interface and carry the same
+  upstream license.
+
+Build integration
+-----------------
+
+The native CMake build is based on the ics-openvpn project by Arne Schwabe:
+  https://github.com/schwabe/ics-openvpn
+  Pinned commit: 406ca60e28a6a927064539c32f97a0b6839f8d3f
+  ics-openvpn is GPL-2.0 with additional terms; its CMake scripts were used as
+  the build recipe for the OpenVPN 3 shared library. The Android UI in this
+  repository is original code, not a copy of the ics-openvpn UI.
+
+The full source for this application is published at:
+  https://github.com/I-Lednev/my-openvpn
+
+No analytics, trackers or remote configuration services are included.
