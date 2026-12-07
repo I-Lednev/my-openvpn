@@ -84,6 +84,10 @@ public class MyVpnService extends VpnService {
     }
 
     private void startTunnel(Intent intent) {
+        if (pendingReconnect) {
+            EngineLog.append("Connect ignored: auto-reconnect pending");
+            return;
+        }
         if (sessionActive) {
             EngineLog.append("Connect ignored: session already active");
             return;
