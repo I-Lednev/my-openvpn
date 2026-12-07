@@ -13,17 +13,18 @@ import android.widget.TextView;
 
 /** Small programmatic-UI helpers. No AndroidX, no external libraries. */
 public final class Ui {
-    public static final int BG = Color.rgb(0xF3, 0xF6, 0xFB);
-    public static final int CARD = Color.WHITE;
-    public static final int TEXT = Color.rgb(0x14, 0x21, 0x3D);
-    public static final int MUTED = Color.rgb(0x5B, 0x6B, 0x85);
-    public static final int PRIMARY = Color.rgb(0x1E, 0x5E, 0xFF);
-    public static final int PRIMARY_DARK = Color.rgb(0x14, 0x45, 0xC2);
-    public static final int GREEN = Color.rgb(0x0F, 0x7A, 0x55);
-    public static final int RED = Color.rgb(0xB4, 0x23, 0x18);
-    public static final int ORANGE = Color.rgb(0x9A, 0x4A, 0x05);
-    public static final int ORANGE_BG = Color.rgb(0xFF, 0xF3, 0xDF);
-    public static final int BLUE_BG = Color.rgb(0xE9, 0xF0, 0xFF);
+    public static final int BG = Color.rgb(0x0B, 0x0F, 0x14);
+    public static final int CARD = Color.rgb(0x14, 0x1C, 0x26);
+    public static final int TEXT = Color.rgb(0xE7, 0xED, 0xF4);
+    public static final int MUTED = Color.rgb(0x8B, 0x98, 0xA8);
+    public static final int PRIMARY = Color.rgb(0x4C, 0x9A, 0xFF);
+    public static final int PRIMARY_DARK = Color.rgb(0x2F, 0x7C, 0xF6);
+    public static final int GREEN = Color.rgb(0x3D, 0xDC, 0x84);
+    public static final int RED = Color.rgb(0xFF, 0x5C, 0x5C);
+    public static final int ORANGE = Color.rgb(0xF5, 0xA6, 0x23);
+    public static final int ORANGE_BG = Color.rgb(0x2A, 0x1F, 0x0F);
+    public static final int BLUE_BG = Color.rgb(0x12, 0x20, 0x2F);
+    public static final int LINE = Color.rgb(0x1E, 0x28, 0x36);
 
     private Ui() {
     }
@@ -80,9 +81,8 @@ public final class Ui {
 
     public static LinearLayout card(Context c) {
         LinearLayout l = column(c);
-        l.setBackground(rounded(CARD, 18, c));
+        l.setBackground(outline(CARD, 18, LINE, c));
         l.setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 16));
-        l.setElevation(dp(c, 1.5f));
         return l;
     }
 
@@ -92,7 +92,12 @@ public final class Ui {
         b.setAllCaps(false);
         b.setTextSize(15);
         b.setTextColor(Color.WHITE);
-        b.setBackgroundTintList(ColorStateList.valueOf(PRIMARY));
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{PRIMARY, PRIMARY_DARK});
+        g.setCornerRadius(dp(c, 14));
+        b.setBackground(g);
+        b.setBackgroundTintList(null);
         b.setMinHeight(dp(c, 48));
         b.setPadding(dp(c, 18), dp(c, 8), dp(c, 18), dp(c, 8));
         return b;
@@ -103,8 +108,10 @@ public final class Ui {
         b.setText(label);
         b.setAllCaps(false);
         b.setTextSize(14);
-        b.setTextColor(PRIMARY);
-        b.setBackground(outline(Color.TRANSPARENT, 12, PRIMARY, c));
+        b.setTextColor(Color.rgb(0xBF, 0xE0, 0xFF));
+        b.setBackground(outline(Color.rgb(0x10, 0x18, 0x21), 12,
+                Color.rgb(0x2F, 0x51, 0x75), c));
+        b.setBackgroundTintList(null);
         b.setMinHeight(dp(c, 44));
         b.setPadding(dp(c, 14), dp(c, 6), dp(c, 14), dp(c, 6));
         return b;
@@ -113,12 +120,14 @@ public final class Ui {
     public static Button danger(Context c, String label) {
         Button b = secondary(c, label);
         b.setTextColor(RED);
-        b.setBackground(outline(Color.TRANSPARENT, 12, Color.rgb(0xE4, 0xB4, 0xB0), c));
+        b.setBackground(outline(Color.rgb(0x2A, 0x14, 0x18), 12,
+                Color.rgb(0x57, 0x26, 0x2B), c));
+        b.setBackgroundTintList(null);
         return b;
     }
 
     public static TextView action(Context c, String label) {
-        TextView t = text(c, label, 14, PRIMARY);
+        TextView t = text(c, label, 14, Color.rgb(0x8E, 0xC2, 0xFF));
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         t.setPadding(dp(c, 4), dp(c, 8), dp(c, 4), dp(c, 8));
         return t;

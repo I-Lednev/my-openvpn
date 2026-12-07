@@ -36,6 +36,15 @@ public class MyVpnService extends VpnService {
     private Thread engineThread;
     private Thread trafficThread;
     private String currentProfile = "";
+    private volatile boolean pendingReconnect;
+    private ProfileStore.Profile savedProfile;
+    private VpnCredentials savedCredentials;
+    private final Runnable reconnectTask = new Runnable() {
+        @Override
+        public void run() {
+            autoReconnect();
+        }
+    };
 
     @Override
     public void onCreate() {
@@ -106,10 +115,17 @@ public class MyVpnService extends VpnService {
             return;
         }
 
-        final VpnCredentials credentials = readCredentials(intent);
+        VpnCredentials credentials = readCredentials(intent);
+        savedProfile = profile;
+        savedCredentials = credentials;
         VpnState.set(this, VpnState.CONNECTING, "Инициализация OpenVPN 3…", profile.name);
         EngineLog.append("=== Connect: " + profile.name + " ===");
+        startEngine(seq, profile, credentials);
+    }
 
+    /** Запуск движка для профиля; используется и при автопереподключении. */
+    private void startEngine(final long seq, final ProfileStore.Profile profile,
+                             final VpnCredentials credentials) {
         final String config = profile.config;
         final String profileName = profile.name;
         engineThread = new Thread(new Runnable() {
@@ -146,6 +162,74 @@ public class MyVpnService extends VpnService {
         engineThread.start();
     }
 
+    /** Перезапуск того же профиля с теми же данными без остановки службы. */
+    private void restartTunnel() {
+        if (stopping) {
+            return;
+        }
+        ProfileStore.Profile profile = savedProfile;
+        VpnCredentials credentials = savedCredentials;
+        if (profile == null) {
+            engineFailure("Нет профиля для переподключения");
+            return;
+        }
+        sessionActive = true;
+        stopping = false;
+        final long seq = ++sessionSeq;
+        VpnState.set(this, VpnState.CONNECTING, "Переподключение…", currentProfile);
+        updateNotification("Переподключение…", currentProfile + " · автопереподключение");
+        EngineLog.append("=== Auto-reconnect: " + profile.name + " ===");
+        startEngine(seq, profile, credentials);
+    }
+
+    /** Таймер раз в час: мягко перезапускаем туннель. */
+    private void autoReconnect() {
+        if (stopping || !sessionActive) {
+            return;
+        }
+        if (!ReconnectConfig.enabled(this)) {
+            return;
+        }
+        if (!VpnState.ON.equals(VpnState.state(this))) {
+            return;
+        }
+        EngineLog.append("Auto-reconnect: 60 минут истекли");
+        VpnState.set(this, VpnState.CONNECTING, "Переподключение…", currentProfile);
+        updateNotification("Переподключение…", currentProfile);
+        pendingReconnect = true;
+        MyOpenVpn3Client c = client;
+        if (c == null) {
+            pendingReconnect = false;
+            restartTunnel();
+            return;
+        }
+        try {
+            c.stop();
+        } catch (Throwable ignored) {
+        }
+        // если движок не пришлёт finished — не запускаем второй движок,
+        // иначе старый колбэк может остановить новый туннель
+        mainHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (pendingReconnect && !stopping) {
+                    pendingReconnect = false;
+                    engineFailure("Автопереподключение: движок не завершился");
+                }
+            }
+        }, 15000);
+    }
+
+    private void scheduleAutoReconnect() {
+        mainHandler.removeCallbacks(reconnectTask);
+        if (ReconnectConfig.enabled(this)) {
+            mainHandler.postDelayed(reconnectTask, ReconnectConfig.INTERVAL_MS);
+            EngineLog.append("Auto-reconnect: следующий через 60 минут");
+        } else {
+            EngineLog.append("Auto-reconnect: выключено");
+        }
+    }
+
     private VpnCredentials readCredentials(Intent intent) {
         if (intent == null) {
             return null;
@@ -172,6 +256,7 @@ public class MyVpnService extends VpnService {
                 EngineLog.append("STATE: CONNECTED");
                 updateNotification("Подключено", currentProfile + " · трафик шифруется");
                 startTrafficPolling();
+                scheduleAutoReconnect();
             }
         });
     }
@@ -263,6 +348,18 @@ public class MyVpnService extends VpnService {
         mainHandler.post(new Runnable() {
             @Override
             public void run() {
+                if (pendingReconnect) {
+                    pendingReconnect = false;
+                    sessionActive = false;
+                    EngineLog.append("Auto-reconnect: engine stopped, restarting");
+                    mainHandler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            restartTunnel();
+                        }
+                    }, 1000);
+                    return;
+                }
                 if (stopping) {
                     return;
                 }
@@ -334,6 +431,8 @@ public class MyVpnService extends VpnService {
     /* ---------- stop / lifecycle ---------- */
 
     private void stopTunnel(String message, boolean finalHeartbeat) {
+        mainHandler.removeCallbacks(reconnectTask);
+        pendingReconnect = false;
         stopping = true;
         sessionActive = false;
         MyOpenVpn3Client c = client;
@@ -378,6 +477,8 @@ public class MyVpnService extends VpnService {
 
     @Override
     public void onDestroy() {
+        mainHandler.removeCallbacks(reconnectTask);
+        pendingReconnect = false;
         stopping = true;
         sessionActive = false;
         MyOpenVpn3Client c = client;

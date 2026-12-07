@@ -151,7 +151,7 @@ public class SplitTunnelActivity extends Activity {
         search.setSingleLine(true);
         search.setHint("Поиск приложения или пакета");
         search.setTextSize(14);
-        search.setBackground(Ui.rounded(android.graphics.Color.WHITE, 12, this));
+        search.setBackground(Ui.outline(Ui.CARD, 12, Ui.LINE, this));
         search.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
         root.addView(search, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -355,7 +355,7 @@ public class SplitTunnelActivity extends Activity {
                         Ui.dp(SplitTunnelActivity.this, 8),
                         Ui.dp(SplitTunnelActivity.this, 8),
                         Ui.dp(SplitTunnelActivity.this, 8));
-                row.setBackgroundColor(android.graphics.Color.WHITE);
+                row.setBackgroundColor(Ui.CARD);
                 row.setMinimumHeight(Ui.dp(SplitTunnelActivity.this, 62));
 
                 holder = new Holder();

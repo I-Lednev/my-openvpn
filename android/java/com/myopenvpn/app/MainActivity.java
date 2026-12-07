@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
     private TextView profilesHint;
     private TextView splitSummary;
     private TextView heartbeatSummary;
+    private TextView reconnectSummary;
     private Button connectButton;
     private LinearLayout profilesBox;
     private LinearLayout splitCard;
@@ -290,6 +291,22 @@ public class MainActivity extends Activity {
             }
         });
 
+        LinearLayout reconnectCard = settingsCard("Автопереподключение", "");
+        root.addView(reconnectCard);
+        Ui.margins(reconnectCard, 0, Ui.dp(this, 10), 0, 0);
+        reconnectCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean on = !ReconnectConfig.enabled(MainActivity.this);
+                ReconnectConfig.setEnabled(MainActivity.this, on);
+                android.widget.Toast.makeText(MainActivity.this,
+                        on ? "Автопереподключение включено: раз в час"
+                                : "Автопереподключение выключено",
+                        android.widget.Toast.LENGTH_SHORT).show();
+                refreshSettingsSummaries();
+            }
+        });
+
         LinearLayout logCard = settingsCard("Журнал движка", "OpenVPN 3: этапы подключения и ошибки");
         root.addView(logCard);
         Ui.margins(logCard, 0, Ui.dp(this, 10), 0, 0);
@@ -329,6 +346,8 @@ public class MainActivity extends Activity {
             splitSummary = summaryView;
         } else if ("Heartbeat для роутера".equals(title)) {
             heartbeatSummary = summaryView;
+        } else if ("Автопереподключение".equals(title)) {
+            reconnectSummary = summaryView;
         }
         return card;
     }
@@ -423,6 +442,9 @@ public class MainActivity extends Activity {
         if (heartbeatSummary != null) {
             heartbeatSummary.setText(HeartbeatConfig.load(this).summary());
         }
+        if (reconnectSummary != null) {
+            reconnectSummary.setText(ReconnectConfig.summary(this));
+        }
     }
 
     private void refreshProfiles() {
@@ -446,8 +468,8 @@ public class MainActivity extends Activity {
         for (final ProfileStore.Profile p : list) {
             boolean isActive = p.id.equals(activeId);
             LinearLayout card = Ui.card(this);
-            card.setBackground(Ui.outline(isActive ? Color.WHITE : Color.WHITE, 16,
-                    isActive ? Ui.PRIMARY : Color.rgb(0xE2, 0xE8, 0xF2), this));
+            card.setBackground(Ui.outline(Ui.CARD, 16,
+                    isActive ? Ui.PRIMARY : Ui.LINE, this));
             card.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 8));
 
             LinearLayout top = Ui.row(this);
