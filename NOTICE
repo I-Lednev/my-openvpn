@@ -4,8 +4,12 @@ My OpenVPN
 This application combines original code (profiles, UI, global per-app rules,
 heartbeat, VpnService integration) with the following third-party components.
 
-Native engine
--------------
+Original code in this repository is licensed under GPL-3.0-only (see LICENSE).
+The components below keep their own licenses; all of them are compatible with
+GPL-3.0.
+
+OpenVPN engine
+--------------
 
 OpenVPN 3 Core Library
   https://github.com/OpenVPN/openvpn3
@@ -28,6 +32,29 @@ SWIG-generated Java bindings
   Generated from OpenVPN 3's ovpncli.i by SWIG 4.5.1.
   The bindings are derived from the OpenVPN 3 interface and carry the same
   upstream license.
+
+AmneziaWG engine
+----------------
+
+AmneziaWG Android tunnel library (tunnel module)
+  https://github.com/amnezia-vpn/awg-android
+  Tag: v3.1.20260814
+  License: Apache-2.0 (see the upstream COPYING).
+  Java sources under android/java/org/amnezia/awg are copied from that tag.
+  Local modifications, as required by Apache-2.0 section 4(b):
+    - backend/GoBackend.java uses java.util.HashSet instead of
+      androidx.collection.ArraySet (avoids a Kotlin/AndroidX dependency);
+    - util/NonNullForAll.java is a local, dependency-free annotation;
+    - androidx.annotation.Nullable/RestrictTo are local compile-time stubs;
+    - the package is compiled into this application, not shipped as a separate
+      library.
+
+amneziawg-go
+  https://github.com/amnezia-vpn/amneziawg-go
+  Version: v3.1.20260814 (module github.com/amnezia-vpn/amneziawg-go/v3)
+  License: MIT (WireGuard LLC; see the upstream LICENSE).
+  The prebuilt libwg-go.so is taken from the official AmneziaWG 3.1.20260814
+  Android release and is used unmodified.
 
 Build integration
 -----------------

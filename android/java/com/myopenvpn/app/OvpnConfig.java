@@ -207,7 +207,10 @@ public final class OvpnConfig {
         if (slash >= 0) {
             name = name.substring(slash + 1);
         }
-        if (name.toLowerCase(Locale.ROOT).endsWith(".ovpn")) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".ovpn")) {
+            name = name.substring(0, name.length() - 5);
+        } else if (lower.endsWith(".conf")) {
             name = name.substring(0, name.length() - 5);
         }
         if (name.trim().isEmpty()) {

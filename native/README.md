@@ -53,3 +53,13 @@ management interface. The OpenVPN 3 client API gives the Android VpnService the
 TUN fd directly (`tun_builder_establish`), which is a better fit for this app and
 avoids executing binaries from the APK. The trade-off is that only the features
 implemented by the OpenVPN 3 client API and the config evaluator are available.
+
+## AmneziaWG native
+
+The second engine uses `libwg-go.so` from the official
+`amnezia-vpn/awg-android` `v3.1.20260814` release. It is built upstream from
+`amneziawg-go/v3` and is copied unmodified into
+`android/jniLibs/arm64-v8a/` and `android/jniLibs/armeabi-v7a/`.
+The Java tunnel layer is compiled from the same tag into
+`android/java/org/amnezia/awg/` (Apache-2.0); local modifications are listed in
+`NOTICE`. No separate rebuild script is needed: the official binary is used.

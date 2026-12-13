@@ -109,7 +109,14 @@ Invoke-Tool (Join-Path $bt 'aapt2.exe') @(
 
 Write-Host "== 3/7 java -> class ==" -ForegroundColor Cyan
 $sources = @(Get-ChildItem (Join-Path $work 'gen'), (Join-Path $work 'java') -Recurse -Filter *.java | ForEach-Object { $_.FullName })
-$javacArgs = @('-encoding', 'UTF-8', '-source', '8', '-target', '8', '-classpath', $platform,
+$libsDir = Join-Path $android 'libs'
+$libJars = @()
+if (Test-Path $libsDir) {
+    $libJars = @(Get-ChildItem $libsDir -Filter '*.jar' -File | ForEach-Object { $_.FullName })
+}
+$cp = $platform
+foreach ($j in $libJars) { $cp = $cp + ';' + $j }
+$javacArgs = @('-encoding', 'UTF-8', '-source', '17', '-target', '17', '-classpath', $cp,
                '-nowarn', '-Xlint:-options', '-d', (Join-Path $work 'classes')) + $sources
 Invoke-Tool (Join-Path $Jdk 'bin\javac.exe') $javacArgs 'javac' | Out-Null
 
@@ -117,19 +124,23 @@ Write-Host "== 4/7 dex ==" -ForegroundColor Cyan
 Invoke-Tool (Join-Path $Jdk 'bin\jar.exe') @(
     'cf', (Join-Path $work 'classes.jar'), '-C', (Join-Path $work 'classes'), '.'
 ) 'jar' | Out-Null
-Invoke-Tool (Join-Path $bt 'd8.bat') @(
-    '--lib', $platform, '--min-api', '33',
-    '--output', (Join-Path $work 'dex'), (Join-Path $work 'classes.jar')
-) 'd8' | Out-Null
+$dexInputs = @('--lib', $platform, '--min-api', '33',
+    '--output', (Join-Path $work 'dex'), (Join-Path $work 'classes.jar'))
+$dexInputs += $libJars
+Invoke-Tool (Join-Path $bt 'd8.bat') $dexInputs 'd8' | Out-Null
 
 Write-Host "== 5/7 package ==" -ForegroundColor Cyan
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::Open((Join-Path $work 'base.apk'), 'Update')
-$entry = $zip.CreateEntry('classes.dex', [System.IO.Compression.CompressionLevel]::Optimal)
-$stream = $entry.Open()
-$dex = [System.IO.File]::ReadAllBytes((Join-Path $work 'dex\classes.dex'))
-$stream.Write($dex, 0, $dex.Length)
-$stream.Close()
+$dexFiles = @(Get-ChildItem (Join-Path $work 'dex') -Filter 'classes*.dex' | Sort-Object Name)
+foreach ($df in $dexFiles) {
+    $entry = $zip.CreateEntry($df.Name, [System.IO.Compression.CompressionLevel]::Optimal)
+    $stream = $entry.Open()
+    $dex = [System.IO.File]::ReadAllBytes($df.FullName)
+    $stream.Write($dex, 0, $dex.Length)
+    $stream.Close()
+    Write-Host "   dex: $($df.Name) ($([math]::Round($dex.Length / 1KB)) KB)"
+}
 
 $jniRoot = Join-Path $android 'jniLibs'
 if (Test-Path $jniRoot) {

@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     private String pendingUser = "";
     private String pendingPass = "";
     private String pendingKeyPass = "";
+    private ProfileStore.Profile pendingConnect;
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -166,7 +167,7 @@ public class MainActivity extends Activity {
         TextView title = Ui.title(this, "My OpenVPN");
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView badge = Ui.text(this, "OpenVPN 3", 11, Ui.PRIMARY);
+        TextView badge = Ui.text(this, "OpenVPN 3 + AWG", 11, Ui.PRIMARY);
         badge.setTypeface(Typeface.DEFAULT_BOLD);
         badge.setGravity(Gravity.CENTER);
         badge.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
@@ -175,19 +176,20 @@ public class MainActivity extends Activity {
         root.addView(header);
 
         TextView subtitle = Ui.text(this,
-                "OpenVPN-конфиги · Android 13+ · без трекеров", 13, Ui.MUTED);
+                "OpenVPN и AmneziaWG · один активный конфиг · Android 13+", 13, Ui.MUTED);
         root.addView(subtitle);
         Ui.margins(subtitle, 0, Ui.dp(this, 3), 0, 0);
 
         LinearLayout warning = Ui.column(this);
         warning.setBackground(Ui.rounded(Ui.BLUE_BG, 14, this));
         warning.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
-        TextView warningTitle = Ui.text(this, "Реальный движок OpenVPN 3", 14, Ui.PRIMARY);
+        TextView warningTitle = Ui.text(this, "Два движка: OpenVPN 3 и AmneziaWG", 14, Ui.PRIMARY);
         warningTitle.setTypeface(Typeface.DEFAULT_BOLD);
         warning.addView(warningTitle);
         TextView warningText = Ui.text(this,
-                "Туннель поднимает нативный OpenVPN 3: TLS, сертификаты и шифрование выполняет "
-                        + "движок. Статус «Подключено» появляется только после события CONNECTED. "
+                "OpenVPN 3: TLS, сертификаты и шифрование выполняет нативный движок. "
+                        + "AmneziaWG: обфусцированный WireGuard. В каждый момент активен только "
+                        + "один профиль — при переключении текущий туннель останавливается. "
                         + "Раздельное туннелирование передаётся в VpnService.Builder.",
                 13, Ui.PRIMARY_DARK);
         warningText.setLineSpacing(0, 1.08f);
@@ -218,7 +220,7 @@ public class MainActivity extends Activity {
         Ui.margins(status, 0, Ui.dp(this, 14), 0, 0);
 
         LinearLayout importRow = Ui.row(this);
-        Button fileButton = Ui.secondary(this, "Импорт .ovpn");
+        Button fileButton = Ui.secondary(this, "Импорт конфига");
         Button pasteButton = Ui.secondary(this, "Вставить текст");
         LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -368,7 +370,10 @@ public class MainActivity extends Activity {
             statusTitle.setText("Подключено");
             statusTitle.setTextColor(Ui.GREEN);
             StringBuilder detail = new StringBuilder();
-            detail.append("Профиль: ").append(profile.isEmpty() ? "—" : profile);
+            detail.append("Профиль: ").append(profile.isEmpty() ? "-" : profile);
+            if (active != null) {
+                detail.append(active.isAwg() ? " (AmneziaWG)" : " (OpenVPN)");
+            }
             long since = VpnState.since(this);
             if (since > 0) {
                 long sec = Math.max(0, (System.currentTimeMillis() - since) / 1000);
@@ -400,7 +405,8 @@ public class MainActivity extends Activity {
                         + "\n" + serverSummaryCached(active)
                         + (message.isEmpty() ? "" : "\n" + message));
             } else {
-                statusDetail.setText("Импортируйте .ovpn и выберите профиль, затем нажмите «Подключить»."
+                statusDetail.setText("Импортируйте .ovpn или AmneziaWG .conf, выберите профиль "
+                        + "и нажмите «Подключить»."
                         + (message.isEmpty() ? "" : "\n" + message));
             }
         }
@@ -415,7 +421,7 @@ public class MainActivity extends Activity {
         String key = p.id + ":" + p.config.length();
         if (!key.equals(cachedProfileKey)) {
             cachedProfileKey = key;
-            cachedServerSummary = p.parsed().serverSummary();
+            cachedServerSummary = p.isAwg() ? awgSummary(p.config) : p.parsed().serverSummary();
         }
         return cachedServerSummary;
     }
@@ -458,7 +464,8 @@ public class MainActivity extends Activity {
         }
         if (list.isEmpty()) {
             TextView empty = Ui.text(this,
-                    "Профилей пока нет. Импортируйте .ovpn из файла или вставьте текст конфига.", 13, Ui.MUTED);
+                    "Профилей пока нет. Импортируйте .ovpn (OpenVPN) или .conf (AmneziaWG) "
+                            + "из файла либо вставьте текст конфига.", 13, Ui.MUTED);
             empty.setLineSpacing(0, 1.08f);
             profilesBox.addView(empty);
             Ui.margins(empty, 0, Ui.dp(this, 8), 0, 0);
@@ -482,11 +489,25 @@ public class MainActivity extends Activity {
             top.addView(badge);
             card.addView(top);
 
-            OvpnConfig parsed = p.parsed();
-            TextView server = Ui.text(this, parsed.serverSummary(), 13, Ui.MUTED);
+            TextView kind = Ui.text(this,
+                    p.isAwg() ? "Движок: AmneziaWG" : "Движок: OpenVPN", 11,
+                    p.isAwg() ? Ui.PRIMARY : Ui.PRIMARY_DARK);
+            kind.setTypeface(Typeface.DEFAULT_BOLD);
+            card.addView(kind);
+            Ui.margins(kind, 0, Ui.dp(this, 2), 0, 0);
+
+            String summary;
+            String inline = "";
+            if (p.isAwg()) {
+                summary = awgSummary(p.config);
+            } else {
+                OvpnConfig parsed = p.parsed();
+                summary = parsed.serverSummary();
+                inline = parsed.inlineSummary();
+            }
+            TextView server = Ui.text(this, summary, 13, Ui.MUTED);
             card.addView(server);
             Ui.margins(server, 0, Ui.dp(this, 2), 0, 0);
-            String inline = parsed.inlineSummary();
             if (!inline.isEmpty()) {
                 TextView inlineView = Ui.text(this, "В конфиге: " + inline, 11, Ui.MUTED);
                 card.addView(inlineView);
@@ -533,6 +554,17 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String awgSummary(String cfg) {
+        if (cfg != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("(?m)^\\s*Endpoint\\s*=\\s*(\\S+)").matcher(cfg);
+            if (m.find()) {
+                return "AmneziaWG · " + m.group(1);
+            }
+        }
+        return "AmneziaWG";
+    }
+
     private void selectProfile(ProfileStore.Profile p) {
         boolean wasActive = p.id.equals(ProfileStore.activeId(this));
         boolean vpnOn = VpnState.active(this);
@@ -553,7 +585,14 @@ public class MainActivity extends Activity {
         ProfileStore.Profile p = ProfileStore.active(this);
         if (p == null) {
             showAlert("Нет активного профиля",
-                    "Сначала импортируйте .ovpn (файл или текст) и выберите профиль в списке.");
+                    "Сначала импортируйте .ovpn или AmneziaWG-конфиг (файл или текст) и выберите профиль в списке.");
+            return;
+        }
+        if (p.isAwg()) {
+            pendingUser = "";
+            pendingPass = "";
+            pendingKeyPass = "";
+            prepareAndConnect(p);
             return;
         }
         OvpnConfig cfg = p.parsed();
@@ -575,6 +614,7 @@ public class MainActivity extends Activity {
                             + "чтобы случайно не направить весь трафик в VPN.");
             return;
         }
+        pendingConnect = p;
         Intent prep = VpnService.prepare(this);
         if (prep != null) {
             try {
@@ -584,8 +624,52 @@ public class MainActivity extends Activity {
                 clearPendingCredentials();
             }
         } else {
+            startSelected(p);
+        }
+    }
+
+    private void startSelected(ProfileStore.Profile p) {
+        if (p != null && p.isAwg()) {
+            startAwg(p);
+        } else {
             startVpnService();
         }
+    }
+
+    private void startAwg(final ProfileStore.Profile p) {
+        VpnState.set(this, VpnState.CONNECTING, "Запуск AmneziaWG…", p.name);
+        refreshStatus();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    AwgEngine.connect(MainActivity.this, p, new Runnable() {
+                        @Override
+                        public void run() {
+                            runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    refreshStatus();
+                                    refreshProfiles();
+                                }
+                            });
+                        }
+                    });
+                } catch (final Throwable t) {
+                    AwgEngine.disconnect();
+                    final String msg = t.getMessage() == null ? String.valueOf(t) : t.getMessage();
+                    VpnState.set(MainActivity.this, VpnState.ERROR,
+                            "AmneziaWG: " + msg, p.name);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            refreshStatus();
+                            showAlert("AmneziaWG не запустился", msg);
+                        }
+                    });
+                }
+            }
+        }, "awg-connect").start();
     }
 
     private void showCredentialsDialog(final ProfileStore.Profile profile, OvpnConfig cfg) {
@@ -716,12 +800,18 @@ public class MainActivity extends Activity {
 
     private void stopVpnService() {
         try {
+            AwgEngine.disconnect();
+            AwgKeepAliveService.stop(this);
+        } catch (Throwable ignored) {
+        }
+        try {
             Intent i = new Intent(this, MyVpnService.class);
             i.setAction(MyVpnService.ACTION_DISCONNECT);
             startService(i);
         } catch (Throwable t) {
             Toast.makeText(this, "Ошибка остановки: " + t, Toast.LENGTH_LONG).show();
         }
+        refreshStatus();
     }
 
     @Override
@@ -729,8 +819,12 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_VPN) {
             if (resultCode == RESULT_OK) {
-                startVpnService();
+                ProfileStore.Profile p = pendingConnect != null
+                        ? pendingConnect : ProfileStore.active(this);
+                pendingConnect = null;
+                startSelected(p);
             } else {
+                pendingConnect = null;
                 clearPendingCredentials();
                 Toast.makeText(this, "Разрешение VPN не выдано", Toast.LENGTH_LONG).show();
             }
@@ -774,7 +868,7 @@ public class MainActivity extends Activity {
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("*/*");
         try {
-            startActivityForResult(Intent.createChooser(i, "Выберите .ovpn"), REQ_FILE);
+            startActivityForResult(Intent.createChooser(i, "Выберите .ovpn или AmneziaWG .conf"), REQ_FILE);
         } catch (Throwable t) {
             showAlert("Нет файлового менеджера", "Не удалось открыть выбор файла: " + t);
         }
@@ -815,7 +909,7 @@ public class MainActivity extends Activity {
             while ((n = in.read(buf)) > 0) {
                 total += n;
                 if (total > MAX_CONFIG_BYTES) {
-                    throw new Exception("файл больше 2 МБ — это не похоже на .ovpn");
+                    throw new Exception("файл больше 2 МБ — это не похоже на конфиг VPN");
                 }
                 out.write(buf, 0, n);
             }
@@ -835,14 +929,16 @@ public class MainActivity extends Activity {
     }
 
     private void importConfig(String fileName, String text) {
-        String error = OvpnConfig.validate(text);
+        String type = ProfileStore.detectType(text);
+        String error = "awg".equals(type) ? AwgEngine.validate(text) : OvpnConfig.validate(text);
         if (error != null) {
             showAlert("Импорт не выполнен", error);
             return;
         }
         String base = OvpnConfig.suggestName(fileName);
         ProfileStore.Profile added = ProfileStore.add(this, base, text);
-        Toast.makeText(this, "Профиль «" + added.name + "» добавлен", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, (added.isAwg() ? "AmneziaWG" : "OpenVPN") + " «" + added.name + "» добавлен",
+                Toast.LENGTH_LONG).show();
         refreshAll();
     }
 
@@ -859,7 +955,7 @@ public class MainActivity extends Activity {
         box.addView(nameInput, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView configLabel = Ui.text(this, "Текст .ovpn", 12, Ui.MUTED);
+        TextView configLabel = Ui.text(this, "Текст конфига (.ovpn или AmneziaWG .conf)", 12, Ui.MUTED);
         box.addView(configLabel);
         Ui.margins(configLabel, 0, Ui.dp(this, 10), 0, 0);
         final EditText configInput = new EditText(this);
@@ -868,7 +964,8 @@ public class MainActivity extends Activity {
         configInput.setMaxLines(14);
         configInput.setTypeface(Typeface.MONOSPACE);
         configInput.setTextSize(12);
-        configInput.setHint("client\ndev tun\nremote vpn.example.com 1194\nproto udp\n<ca>\n...\n</ca>");
+        configInput.setHint("OpenVPN:\nclient\ndev tun\nremote vpn.example.com 1194\n\n"
+                + "AmneziaWG:\n[Interface]\nPrivateKey = ...\n[Peer]\nEndpoint = host:port");
         configInput.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -876,7 +973,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Вставить .ovpn")
+                .setTitle("Вставить конфиг")
                 .setView(box)
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Импортировать", null)
@@ -888,7 +985,8 @@ public class MainActivity extends Activity {
                     @Override
                     public void onClick(View v) {
                         String text = configInput.getText().toString();
-                        String error = OvpnConfig.validate(text);
+                        String error = "awg".equals(ProfileStore.detectType(text))
+                                ? AwgEngine.validate(text) : OvpnConfig.validate(text);
                         if (error != null) {
                             configInput.setError(error);
                             return;

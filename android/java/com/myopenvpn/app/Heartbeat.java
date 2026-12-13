@@ -40,7 +40,6 @@ public final class Heartbeat {
         o.put("schema", 1);
         // Honesty flags: consumers must not treat this as a working tunnel.
         o.put("tunnel_implemented", true);
-        o.put("engine", "openvpn3");
 
         o.put("state", VpnState.state(c));
         o.put("state_message", VpnState.message(c));
@@ -52,14 +51,21 @@ public final class Heartbeat {
             o.put("server", JSONObject.NULL);
         } else {
             o.put("profile", profile.name);
-            OvpnConfig cfg = profile.parsed();
-            JSONObject server = new JSONObject();
-            server.put("host", cfg.remoteHost);
-            server.put("port", cfg.remotePort);
-            server.put("proto", cfg.proto);
-            server.put("dev", cfg.dev);
-            o.put("server", server);
+            if (profile.isAwg()) {
+                o.put("server", JSONObject.NULL);
+            } else {
+                OvpnConfig cfg = profile.parsed();
+                JSONObject server = new JSONObject();
+                server.put("host", cfg.remoteHost);
+                server.put("port", cfg.remotePort);
+                server.put("proto", cfg.proto);
+                server.put("dev", cfg.dev);
+                o.put("server", server);
+            }
         }
+        boolean awg = profile != null && profile.isAwg();
+        o.put("engine", awg ? "amneziawg" : "openvpn3");
+        o.put("engine_human", awg ? "AmneziaWG" : "OpenVPN 3");
 
         String mode = AppRules.mode(c);
         o.put("split_mode", mode);
@@ -87,7 +93,9 @@ public final class Heartbeat {
 
         o.put("phone_ip", phoneIp());
         o.put("vpn_address", VpnState.tunAddress(c));
-        o.put("transport", "OpenVPN 3 (TLS, encrypted)");
+        o.put("transport", awg
+                ? "AmneziaWG (WireGuard, obfuscated)"
+                : "OpenVPN 3 (TLS, encrypted)");
 
         long now = System.currentTimeMillis();
         o.put("timestamp_ms", now);

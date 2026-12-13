@@ -1,103 +1,104 @@
 # My OpenVPN
 
-Android 13+ клиент с **настоящим движком OpenVPN 3** (нативная библиотека
-`libovpn3.so`), профилями `.ovpn`, глобальными правилами раздельного
-туннелирования и необязательным heartbeat для роутера.
+Android 13+ клиент с двумя настоящими движками:
+
+- **OpenVPN 3** — нативная библиотека `libovpn3.so`, профили `.ovpn`;
+- **AmneziaWG 3.1** — `libwg-go.so` и официальная библиотека
+  `amnezia-vpn/awg-android`, профили `.conf`.
+
+В каждый момент работает **только один** профиль. При переключении текущий
+туннель останавливается. В списке профилей у каждого явно подписан движок:
+«Движок: OpenVPN» или «Движок: AmneziaWG».
 
 - Пакет: `com.myopenvpn.app`
-- Версия: `1.2` (versionCode 3), `minSdk 33`, `targetSdk 34`
+- Версия: `1.3` (versionCode 4), `minSdk 33`, `targetSdk 34`
 - Репозиторий: https://github.com/I-Lednev/my-openvpn
-- Релиз: https://github.com/I-Lednev/my-openvpn/releases/tag/v1.2
-- APK: в релизе `My-OpenVPN-1.2.apk` (подписан)
+- Лицензия: GPL-3.0-only (`LICENSE`)
 
-> v1.0 была честным каркасом без туннеля. В v1.1 движок настоящий: TLS,
-> сертификаты, шифрование и транспорт выполняет OpenVPN 3. Проверка на
-> Android-эмуляторе с реальным сервером описана ниже.
-> В v1.2 добавлены автопереподключение раз в час и тёмный интерфейс в цветах CleanLink.
+> v1.0 — честный каркас без туннеля. v1.1 — настоящий OpenVPN 3. v1.2 —
+> автопереподключение и тёмная тема. v1.3 — второй движок AmneziaWG 3.1,
+> импорт `.conf`, подписи движка в списке профилей.
 
 ## Что работает
 
-1. **Реальный туннель OpenVPN 3**
-   - нативная библиотека OpenVPN 3 Core Library, собранная NDK 30 для
-     `arm64-v8a`, `armeabi-v7a` и `x86_64` (x86_64 — для эмулятора);
-   - TLS-рукопожатие, проверка сертификата сервера (`remote-cert-tls server`),
-     `tls-crypt`, `data-ciphers`, сжатие `asym`;
-   - Android `VpnService` получает TUN через `tun_builder_establish()`;
-   - маршруты, DNS и MTU берутся из ответа сервера (`PUSH_REPLY`);
-   - трафик реально идёт через туннель (проверено `ping` через VPN).
-2. **Профили `.ovpn`**
+1. **OpenVPN 3**
+   - OpenVPN 3 Core Library, NDK 30, ABI `arm64-v8a`, `armeabi-v7a`,
+     `x86_64` (x86_64 — для эмулятора);
+   - TLS, проверка сертификата сервера, `tls-crypt`, `data-ciphers`;
+   - TUN через `VpnService.Builder`, маршруты/DNS/MTU из `PUSH_REPLY`;
+   - трафик реально идёт через туннель.
+2. **AmneziaWG 3.1**
+   - официальная библиотека `amnezia-vpn/awg-android` (Apache-2.0) и
+     `amneziawg-go/v3` (MIT), версия `3.1.20260814`;
+   - понимает параметры AmneziaWG 3.1: `HeaderProtectionKey`,
+     `ContentPaddingAddition`, диапазоны `RekeyAfterTime`, `RejectAfterTime`,
+     `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`,
+     `DisableCookies`, `I1–I5` и ranged `PersistentKeepalive`;
+   - импорт `.conf` файлом или вставкой текста;
+   - ARM-устройства: `arm64-v8a` и `armeabi-v7a`.
+3. **Профили**
+   - `.ovpn` (OpenVPN) и `.conf` (AmneziaWG) в одном списке;
    - импорт файлом или вставкой текста;
-   - поддержка inline-блоков `<ca>`, `<cert>`, `<key>`, `<tls-auth>`,
-     `<tls-crypt>`;
    - активный профиль, переименование, удаление, просмотр текста;
-   - логин/пароль `auth-user-pass` и пароль зашифрованного ключа запрашиваются
-     в диалоге и **не сохраняются на диск**.
-3. **Глобальные правила приложений**
-   - список установленных приложений с иконками и поиском;
-   - чекбоксы, «Выбрать»/«Снять» для видимого списка, полный сброс;
-   - режимы allowlist и denylist;
-   - правила передаются в `VpnService.Builder` при каждом подключении;
-   - хранятся отдельно от профилей и не сбрасываются импортом, переименованием
-     или удалением профиля.
-4. **Управление**
-   - foreground-сервис с постоянным уведомлением и кнопкой «Отключить»;
-   - статус `CONNECTED` выставляется только по событию движка;
-   - байты/пакеты, TUN-адрес, время работы;
-   - журнал движка в приложении;
+   - тип движка определяется по содержимому и хранится вместе с профилем;
+   - логин/пароль OpenVPN и пароль ключа запрашиваются в диалоге и
+     **не сохраняются на диск**.
+4. **Глобальные правила приложений**
+   - allowlist/denylist, поиск, «Выбрать»/«Снять»;
+   - правила применяются и к OpenVPN, и к AmneziaWG;
+   - для AWG правила передаются в `VpnService.Builder` через
+     `IncludedApplications`/`ExcludedApplications`;
+   - хранятся отдельно от профилей.
+5. **Управление**
+   - foreground-уведомление с кнопкой «Отключить»;
+   - статус «Подключено» для AWG выставляется только после успешного
+     handshake; до этого показывается «Ожидание handshake»;
+   - у OpenVPN статус выставляется по событию `CONNECTED`;
+   - журнал OpenVPN, байты/пакеты и TUN-адрес для OpenVPN;
    - корректное отключение и сброс счётчиков.
-5. **Heartbeat для роутера**
-   - UDP или HTTP POST, JSON, настраиваемые адрес/порт/путь/интервал;
+6. **Heartbeat для роутера**
+   - UDP или HTTP POST, JSON;
    - состояние VPN, профиль, сервер, режим и выбранные приложения, IP телефона;
-   - `tunnel_implemented: true`, `engine: openvpn3`;
+   - `engine: openvpn3` или `engine: amneziawg`;
    - пример приёмника: `tools/heartbeat_receiver.py`.
-6. **Автопереподключение раз в час**
-   - настройка вкл/выкл (по умолчанию включена);
-   - после подключения таймер 60 минут; перезапуск того же профиля с теми же
-     данными без остановки foreground-службы;
-   - ручное отключение отменяет таймер.
-7. **Интерфейс в стиле CleanLink**
-   - тёмная палитра, карточки, синие кнопки, светлые иконки;
-   - единый вид профилей, раздельного туннелирования и heartbeat.
+7. **Автопереподключение OpenVPN раз в час**
+   - настройка вкл/выкл;
+   - после подключения таймер 60 минут; ручное отключение отменяет таймер;
+   - для AmneziaWG автопереподключение не используется: движок сам
+     переустанавливает handshake.
 
-## Проверка (v1.1)
+## Проверка
 
-Сборка и статические проверки:
+Статические проверки:
 
-- `.\build.ps1` → exit 0; APK собран и подписан (APK Signature Scheme v3).
-- `.\tools\verify.ps1` → `ALL CHECKS PASSED`:
-  - `aapt2`: `com.myopenvpn.app`, `sdkVersion:'33'`, `targetSdkVersion:'34'`;
-  - `lib/arm64-v8a/libovpn3.so` в APK, ELF AArch64;
-  - 18/18 desktop-тестов парсера `.ovpn`;
-  - проверка, что `ProfileStore` и `AppRules` не ссылаются друг на друга.
+- `.\build.ps1` → exit 0, APK подписан (APK Signature Scheme v3);
+- `.\tools\verify.ps1` → `ALL CHECKS PASSED` (OpenVPN-парсер, APK, JNI);
+- конфиг AmneziaWG 3.1, предоставленный пользователем (не входит в репозиторий),
+  разобран официальной библиотекой 3.1.20260814:
+  - `Address = 10.10.3.7/32`, 1 peer;
+  - сохранены `Jc`, `S1–S4`, `H1–H4`, `I1`, `HeaderProtectionKey`,
+    `ContentPaddingAddition`, диапазоны таймеров и `PersistentKeepalive`;
+  - сгенерирован UAPI-конфиг с `header_protection_key=...`,
+    `content_padding_addition=10-100` и `persistent_keepalive_interval=25-35`.
 
-Реальный профиль, предоставленный пользователем (не входит в репозиторий,
-APK или этот README), проверен на Android 13 x86_64 эмуляторе с релизным APK:
+Реальный OpenVPN-профиль проверен на Android 13 x86_64 эмуляторе: TLS 1.3,
+`PUSH_REPLY`, `tun0`, `ping 1.1.1.1` через VPN, per-app правила. Подробности —
+`docs/VERIFICATION.md`.
 
-- нативный движок загрузился: `OpenVPN core 3.12_git:master ... android x86_64`;
-- `eval_config`: `autologin=true`, `externalPki=false`, ключ без пароля;
-- TLS 1.3, `TLS_AES_256_GCM_SHA384`, сертификат сервера RSA-2048 принят;
-- получен `PUSH_REPLY` с `redirect-gateway def1`, DNS, `ifconfig` и MTU;
-- создан `tun0`, маршрут `0.0.0.0/0` через VPN;
-- `ping 1.1.1.1` из оболочки: 2/2 пакета, 0% потерь (трафик шёл через VPN);
-- режим allowlist с `com.android.shell`: в `dumpsys connectivity`
-  `UIDs: [2000-2000]`, `ping` работает; другие UID в VPN не входят;
-- режим denylist без выбранных приложений: `UIDs` охватывают все приложения;
-- после «Отключить»: `state=off`, `bytes=0`, VPN-сеть исчезла.
-
-IP-адрес сервера, содержимое конфигурации и сертификаты в отчёт/README не
-включены. Подробные выдержки — в `docs/VERIFICATION.md`. Проверка на реальном
-ARM-телефоне не выполнялась: доступного
-устройства не было. ARM-библиотеки собраны тем же исходником и упакованы в APK.
+> Проверка AmneziaWG на реальном ARM-телефоне с сервером пользователя ещё не
+> выполнялась: в момент сборки не было подключённого устройства. Нативный
+> `libwg-go.so` взят из официального релиза AmneziaWG 3.1.20260814, Java-код —
+> из того же тега; конфиг UK4 проходит парсер и генерирует корректный UAPI.
 
 ## Установка
 
-1. Скачайте `My-OpenVPN-1.1.apk` из релиза.
+1. Скачайте `My-OpenVPN-1.3.apk` из релиза.
 2. Разрешите установку из неизвестного источника.
 3. При первом подключении подтвердите запрос Android на VPN.
 4. Разрешите уведомления (Android 13+).
 
 ```powershell
-adb install -r My-OpenVPN-1.1.apk
+adb install -r My-OpenVPN-1.3.apk
 ```
 
 Ключ подписи хранится вне репозитория:
@@ -112,26 +113,28 @@ storepass/keypass: myopenvpn
 
 ## Использование
 
-- «Импорт .ovpn» или «Вставить текст». QR-сканер не встроен: отсканируйте QR
-  сторонним приложением и вставьте текст.
-- Нажмите на профиль, чтобы сделать его активным.
-- «Подключить» → при необходимости введите логин/пароль и/или пароль ключа.
-- «Раздельное туннелирование» — общие правила для всех профилей.
+- «Импорт конфига» — выберите `.ovpn` или AmneziaWG `.conf`.
+- «Вставить текст» — вставьте текст `.ovpn` или `.conf`.
+- Нажмите на профиль, чтобы сделать его активным. Под именем профиля
+  подписано: «Движок: OpenVPN» или «Движок: AmneziaWG».
+- «Подключить». Для OpenVPN при необходимости введите логин/пароль и/или
+  пароль ключа. Для AWG дополнительные данные не нужны.
+- «Раздельное туннелирование» — общие правила для обоих движков.
   В режиме «только выбранные» нужно отметить хотя бы одно приложение, иначе
   подключение отменяется.
-- «Журнал движка» показывает этапы TLS/подключения. Он хранится только в
-  памяти процесса.
+- «Журнал движка» показывает этапы OpenVPN. AWG пишет диагностику в logcat
+  с тегом `AmneziaWG/...`.
 
 ## Ограничения
 
-- Поддерживаются **inline-сертификаты**. Профили со ссылками на внешние файлы
-  (`ca file.crt`, `auth-user-pass file`) отклоняются с понятной ошибкой.
-- Нет QR-сканера, импорта из буфера по URL, менеджера ключей Android Keystore.
-- Нет always-on VPN, kill switch, IPv6-маршрутизации сверх того, что присылает
-  сервер, split-DNS и тонкой настройки переподключения.
+- AWG в этой сборке только для ARM (`arm64-v8a`, `armeabi-v7a`). На x86_64
+  эмуляторе работает OpenVPN, а AWG покажет понятную ошибку.
+- Нет always-on VPN и kill switch.
+- Для AWG не отображаются байты/пакеты и TUN-адрес: официальная библиотека
+  не отдаёт их в том же виде, что OpenVPN.
+- Нет QR-сканера и импорта по URL.
 - Некоторые опции `.ovpn` OpenVPN 3 игнорирует (`persist-key`, `persist-tun`,
-  `data-ciphers` в старом формате). Это видно в журнале как «Unsupported option
-  (ignored)» и не мешает стандартным конфигам.
+  `data-ciphers` в старом формате) — это видно в журнале.
 - В режиме allowlist само приложение My OpenVPN не входит в VPN, если его не
   отметить; это влияет только на heartbeat, не на туннель.
 - Приложение не предназначено для Google Play: `QUERY_ALL_PACKAGES` и
@@ -140,11 +143,11 @@ storepass/keypass: myopenvpn
 
 ## Сборка
 
-Требуются локальные инструменты:
+Требуются:
 
 - SDK: `C:\Users\i.lednev\android-tools\sdk` (build-tools 34, platform 34);
-- JDK: `C:\Users\i.lednev\android-tools\jdk`;
-- для пересборки native: NDK 30.0.16248370, CMake 3.31.6, SWIG 4.x.
+- JDK 17+ (компиляция `-source 17 -target 17`, нужно для `record` в AWG-коде);
+- для пересборки OpenVPN native: NDK 30.0.16248370, CMake 3.31.6, SWIG 4.x.
 
 ```powershell
 cd "C:\Users\i.lednev\Documents\Проект по умолчанию\my-open-vpn"
@@ -152,17 +155,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 .\tools\verify.ps1
 ```
 
-Готовый APK: `my-open-vpn.apk`. Для тестового debuggable APK:
+Готовый APK: `my-open-vpn.apk`. Debuggable-вариант:
 
 ```powershell
 .\build.ps1 -Debuggable
 ```
 
-Linux-вариант для CI: `./build-linux.sh` или `./build-linux.sh --debug`
-(нужны `ANDROID_SDK_ROOT`, build-tools 34, platform 34, JDK 17).
+Linux-вариант для CI: `./build-linux.sh` или `./build-linux.sh --debug`.
 
-Native-библиотеки уже лежат в `android/jniLibs/`. Пересборка из закреплённых
-исходников:
+Native-библиотеки уже лежат в `android/jniLibs/`:
+
+- `libovpn3.so` — OpenVPN 3, собирается `native/build-native.ps1`;
+- `libwg-go.so` — AmneziaWG 3.1, взят из официального релиза
+  `amnezia-vpn/awg-android` `v3.1.20260814`.
+
+Пересборка OpenVPN:
 
 ```powershell
 .\native\build-native.ps1 -Abi arm64-v8a
@@ -170,7 +177,7 @@ Native-библиотеки уже лежат в `android/jniLibs/`. Перес�
 .\native\build-native.ps1 -Abi x86_64
 ```
 
-Подробности и версии исходников — `native/README.md`.
+Подробности — `native/README.md`.
 
 ## Структура
 
@@ -182,19 +189,22 @@ my-open-vpn/
       MainActivity.java        профили, импорт, подключение, журнал
       SplitTunnelActivity.java глобальные правила приложений
       HeartbeatActivity.java   настройки heartbeat
-      MyVpnService.java        foreground VpnService
+      MyVpnService.java        foreground VpnService для OpenVPN
       MyOpenVpn3Client.java    OpenVPN 3 JNI + TUN/маршруты/per-app
+      AwgEngine.java           подключение/отключение AmneziaWG 3.1
+      AwgKeepAliveService.java foreground-уведомление AWG
       ProfileStore.java        профили (отдельное хранилище)
       AppRules.java            глобальные правила (отдельное хранилище)
       OvpnConfig.java          разбор .ovpn
       Heartbeat.java           UDP/HTTP JSON
-      EngineLog.java           журнал движка
+      EngineLog.java           журнал OpenVPN
       VpnState.java            состояние UI/сервиса
       Ui.java                  программный UI без AndroidX
+    java/org/amnezia/awg/      официальная AWG-библиотека (Apache-2.0)
     java/net/openvpn/ovpn3/    SWIG-биндинги OpenVPN 3
-    jniLibs/                   libovpn3.so (arm64-v8a, armeabi-v7a, x86_64)
+    jniLibs/                   libovpn3.so, libwg-go.so
     res/
-  native/                      сборка native и версии исходников
+  native/                      сборка OpenVPN native и версии исходников
   tools/heartbeat_receiver.py  пример LAN-приёмника
   tools/OvpnParserTest.java
   tools/verify.ps1
@@ -204,8 +214,16 @@ my-open-vpn/
 
 ## Лицензия и компоненты
 
-Код приложения распространяется по GPL-2.0 (`LICENSE`). Native-движок включает
-OpenVPN 3 Core Library (MPL-2.0 OR AGPL-3.0), OpenSSL, lzo, lz4, fmt, asio и
-SWIG-биндинги; точные версии и attribution — в `NOTICE` и `native/README.md`.
-Исходники приложения публикуются в репозитории, исходники native-зависимостей
-доступны по закреплённым upstream-коммитам и собираются скриптом.
+Код приложения распространяется по **GPL-3.0-only** (`LICENSE`).
+
+Компоненты:
+
+- OpenVPN 3 Core Library — MPL-2.0 OR AGPL-3.0, OpenSSL — Apache-2.0,
+  lzo — GPL-2.0, lz4 — BSD-2-Clause, fmt — MIT, asio — Boost 1.0;
+- `amnezia-vpn/awg-android` (tunnel module) — Apache-2.0;
+- `amneziawg-go/v3` — MIT (WireGuard LLC).
+
+GPL-3.0 выбрана потому, что она совместима с Apache-2.0; GPL-2.0 с
+Apache-2.0 не совместима. Точные версии, ссылки и список локальных правок —
+в `NOTICE`. Исходники приложения публикуются в репозитории; исходники
+native-зависимостей доступны по закреплённым upstream-тегам.

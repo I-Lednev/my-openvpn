@@ -43,7 +43,7 @@ $asset = Join-Path $out "My-OpenVPN-$name.apk"
 Copy-Item $apk $asset -Force
 
 if (-not $Notes) {
-    $Notes = "My OpenVPN $name`n`nReal OpenVPN 3 engine (native libovpn3 for arm64-v8a, armeabi-v7a and x86_64), profiles, global per-app split tunneling and optional router heartbeat.`n`nVerified on an Android 13 emulator with a real .ovpn profile: TLS 1.3, certificate auth, TUN, internet traffic through the tunnel, allowlist/denylist UIDs and clean disconnect. See README.md for limitations and exact verification evidence. Test server details are not published."
+    $Notes = "My OpenVPN $name`n`nTwo real engines in one app: OpenVPN 3 (libovpn3) and AmneziaWG 3.1 (libwg-go + official amnezia-vpn/awg-android). Only one profile is active at a time; every profile is labelled 'OpenVPN' or 'AmneziaWG' in the list. Import .ovpn or AmneziaWG .conf, per-app split tunneling works for both.`n`nOpenVPN was verified on an Android 13 emulator with a real profile (TLS 1.3, TUN, traffic, allow/deny UIDs, clean disconnect). AmneziaWG 3.1 config parsing and UAPI generation are covered by a desktop test; the native libwg-go.so is taken unmodified from the official AmneziaWG 3.1.20260814 release. See README.md for limitations and verification details. Server credentials are not published."
 }
 $notesFile = Join-Path $out 'notes.md'
 [IO.File]::WriteAllText($notesFile, $Notes, (New-Object Text.UTF8Encoding($false)))

@@ -8,6 +8,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -25,17 +26,31 @@ public final class ProfileStore {
         public String name;
         public String config;
         public long added;
+        public String type;
 
-        Profile(String id, String name, String config, long added) {
+        Profile(String id, String name, String config, long added, String type) {
             this.id = id;
             this.name = name;
             this.config = config;
             this.added = added;
+            this.type = type == null || type.isEmpty() ? detectType(config) : type;
+        }
+
+        public boolean isAwg() {
+            return "awg".equals(type);
         }
 
         public OvpnConfig parsed() {
             return OvpnConfig.parse(config);
         }
+    }
+
+    public static String detectType(String config) {
+        String s = config == null ? "" : config.toLowerCase(Locale.ROOT);
+        if (s.contains("[interface]") && s.contains("[peer]")) {
+            return "awg";
+        }
+        return "ovpn";
     }
 
     private ProfileStore() {
@@ -70,7 +85,7 @@ public final class ProfileStore {
                 if (id.isEmpty() || config.isEmpty()) {
                     continue;
                 }
-                out.add(new Profile(id, name, config, o.optLong("added", 0L)));
+                out.add(new Profile(id, name, config, o.optLong("added", 0L), o.optString("type", "")));
             }
         } catch (Exception ignored) {
         }
@@ -85,6 +100,7 @@ public final class ProfileStore {
                 o.put("id", pr.id);
                 o.put("name", pr.name);
                 o.put("config", pr.config);
+                o.put("type", pr.type);
                 o.put("added", pr.added);
                 arr.put(o);
             } catch (Exception ignored) {
@@ -123,7 +139,7 @@ public final class ProfileStore {
             List<Profile> list = readList(p);
             String id = UUID.randomUUID().toString();
             String unique = uniqueName(list, name);
-            Profile pr = new Profile(id, unique, config, System.currentTimeMillis());
+            Profile pr = new Profile(id, unique, config, System.currentTimeMillis(), "");
             list.add(pr);
             writeList(p, list);
             if (activeId(c).isEmpty()) {

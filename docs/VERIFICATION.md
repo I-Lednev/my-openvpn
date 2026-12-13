@@ -1,6 +1,7 @@
-# Verification evidence — My OpenVPN 1.1
+# Verification evidence — My OpenVPN 1.1 / 1.3
 
-Дата проверки: 2026-12-06. Использован **подписанный release APK**
+Дата проверки OpenVPN: 2026-12-06. Дата проверки AWG-парсера: 2026-12-13.
+Использован **подписанный release APK**
 `my-open-vpn.apk` (SHA-256
 `A1B29F62C3D7BFDAA1F9420C83A6DE4D543055C350F0162DF84F80199A5BF527`),
 Android 13 (API 33), x86_64 эмулятор с программной эмуляцией CPU.
@@ -128,10 +129,50 @@ OpenVPN 3 connect() returned:
 
 VPN-сеть `VpnTransportInfo` исчезла из `dumpsys connectivity`.
 
+## AmneziaWG 3.1 (v1.3)
+
+Проверка конфигурационного слоя официальной библиотеки
+`amnezia-vpn/awg-android` `v3.1.20260814` на JVM (без Android и без
+нативного туннеля), конфиг с параметрами 3.1:
+
+```
+AWG 3.1 parser: OK
+parsed peers=1 addr=[10.10.3.7/32]
+jc=8
+s1=95
+h1=616659705-1672211410
+i1=<r 2><b 0x818000010001000000000563646e6a730a636c6f7564666c61726503636f6d0000010001c00c00010001000000bb00046811190e>
+header_protection_key=...
+content_padding_addition=10-100
+rekey_after_time=100-120
+rekey_timeout=3-7
+keepalive_timeout=5-15
+random_trailers=0
+disable_cookies=1
+persistent_keepalive_interval=25-35
+```
+
+`tools/verify.ps1` дополнительно проверяет:
+
+```
+lib/arm64-v8a/libwg-go.so: 3.4 MB (AmneziaWG 3.1)
+ELF/JNI: OK
+AWG 3.1 parser: OK
+AWG service/classes: OK
+```
+
+`libwg-go.so` взят без изменений из официального релиза
+`amnezia-vpn/awg-android` `v3.1.20260814`; JNI-символ
+`Java_org_amnezia_awg_GoBackend_awgTurnOn` присутствует, ELF AArch64.
+
 ## Что не проверено
 
 - Реальный ARM-телефон: не было подключённого устройства. ARM64/ARMv7
   библиотеки собраны и упакованы, ELF AArch64 проверен, но не запускались на
   физическом ARM-устройстве.
+- AmneziaWG 3.1 на реальном сервере пользователя: проверен парсер и
+  генерация UAPI, но не сам handshake/трафик. Конфиг UK4 содержит
+  `HeaderProtectionKey`; библиотека 3.1.20260814 его поддерживает и передаёт
+  в UAPI как `header_protection_key`.
 - Другие серверы/протоколы (TCP, логин-пароль, зашифрованный ключ, IPv6).
 - Реальный роутер для heartbeat; проверен только пример приёмника.

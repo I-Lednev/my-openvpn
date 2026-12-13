@@ -59,7 +59,7 @@ echo "== resources =="
 
 echo "== java =="
 find "$WORK/gen" "$WORK/java" -name '*.java' > "$WORK/sources.txt"
-"$JDK/bin/javac" -encoding UTF-8 -source 8 -target 8 \
+"$JDK/bin/javac" -encoding UTF-8 -source 17 -target 17 \
   -classpath "$PLATFORM" -nowarn -Xlint:-options \
   -d "$WORK/classes" @"$WORK/sources.txt"
 
