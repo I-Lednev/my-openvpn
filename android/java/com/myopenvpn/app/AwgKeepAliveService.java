@@ -111,7 +111,8 @@ public final class AwgKeepAliveService extends Service {
         PendingIntent stopPi = PendingIntent.getService(this, 3, stop,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        String profile = ProfileStore.active(this) == null ? "" : ProfileStore.active(this).name;
+        ProfileStore.Profile active = ProfileStore.active(this);
+        String profile = active == null ? "" : active.name;
         Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("My OpenVPN — AmneziaWG")

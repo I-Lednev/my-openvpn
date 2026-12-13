@@ -46,7 +46,7 @@ public final class AwgEngine {
             Config.parse(new BufferedReader(new StringReader(config)));
             return null;
         } catch (Throwable t) {
-            return "AmneziaWG: " + t.getMessage();
+            return "AmneziaWG: " + (t.getMessage() == null ? t.toString() : t.getMessage());
         }
     }
 

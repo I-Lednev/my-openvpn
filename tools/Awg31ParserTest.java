@@ -13,6 +13,7 @@ public class Awg31ParserTest {
             "[Interface]\n"
             + "PrivateKey = AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=\n"
             + "Address = 10.10.3.7/32\n"
+            + "IncludedApplications = com.example.app\n"
             + "DNS = 8.8.8.8, 1.0.0.1\n"
             + "MTU = 1280\n"
             + "Jc = 8\n"
@@ -47,6 +48,8 @@ public class Awg31ParserTest {
         Config c = Config.parse(new BufferedReader(new StringReader(CONF)));
         check(c.getPeers().size() == 1, "peer count");
         check(c.getInterface().getHeaderProtectionKey().isPresent(), "header protection key");
+        check(c.getInterface().getIncludedApplications().contains("com.example.app"),
+                "included applications (split tunneling)");
         String uapi = c.toAwgUserspaceString();
         check(uapi.contains("header_protection_key="), "uapi header_protection_key");
         check(uapi.contains("content_padding_addition=10-100"), "uapi content padding");
