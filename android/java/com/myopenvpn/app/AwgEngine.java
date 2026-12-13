@@ -85,7 +85,8 @@ public final class AwgEngine {
 
     private static boolean supportedAbi() {
         for (String abi : Build.SUPPORTED_ABIS) {
-            if ("arm64-v8a".equals(abi) || "armeabi-v7a".equals(abi)) {
+            if ("arm64-v8a".equals(abi) || "armeabi-v7a".equals(abi)
+                    || "x86_64".equals(abi)) {
                 return true;
             }
         }
@@ -100,7 +101,7 @@ public final class AwgEngine {
                                             final Runnable onState) throws Exception {
         if (!supportedAbi()) {
             throw new IllegalStateException(
-                    "AmneziaWG в этой сборке работает только на ARM-устройствах (arm64-v8a/armeabi-v7a).");
+                    "AmneziaWG в этой сборке поддерживает arm64-v8a, armeabi-v7a и x86_64.");
         }
         disconnect();
         final Context app = ctx.getApplicationContext();
@@ -113,7 +114,7 @@ public final class AwgEngine {
         GoBackend b;
         try {
             b = new GoBackend(app);
-        } catch (UnsatisfiedLinkError e) {
+        } catch (LinkageError | RuntimeException e) {
             throw new IllegalStateException(
                     "Не удалось загрузить нативный модуль AmneziaWG для этой архитектуры.", e);
         }

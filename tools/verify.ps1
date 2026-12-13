@@ -88,6 +88,13 @@ foreach ($spec in $nativeLibs) {
         $zip.Dispose()
     }
 }
+$zip = [System.IO.Compression.ZipFile]::OpenRead($apk)
+try {
+    $x64 = $zip.Entries | Where-Object { $_.FullName -eq 'lib/x86_64/libwg-go.so' }
+    if (-not $x64) { Fail "lib/x86_64/libwg-go.so missing from APK" }
+    if ($x64.Length -lt 3000000) { Fail "x86_64 libwg-go.so looks too small" }
+    Write-Host "lib/x86_64/libwg-go.so: $([math]::Round($x64.Length / 1MB, 1)) MB (emulator)"
+} finally { $zip.Dispose() }
 Write-Host "ELF/JNI: OK"
 
 Write-Host "== 4/6 parser tests ==" -ForegroundColor Cyan

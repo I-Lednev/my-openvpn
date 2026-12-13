@@ -35,7 +35,7 @@ Android 13+ клиент с двумя настоящими движками:
      `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`,
      `DisableCookies`, `I1–I5` и ranged `PersistentKeepalive`;
    - импорт `.conf` файлом или вставкой текста;
-   - ARM-устройства: `arm64-v8a` и `armeabi-v7a`.
+   - ABI: `arm64-v8a`, `armeabi-v7a` и `x86_64` (последний — для эмулятора).
 3. **Профили**
    - `.ovpn` (OpenVPN) и `.conf` (AmneziaWG) в одном списке;
    - импорт файлом или вставкой текста;
@@ -127,8 +127,8 @@ storepass/keypass: myopenvpn
 
 ## Ограничения
 
-- AWG в этой сборке только для ARM (`arm64-v8a`, `armeabi-v7a`). На x86_64
-  эмуляторе работает OpenVPN, а AWG покажет понятную ошибку.
+- AWG поддерживает `arm64-v8a`, `armeabi-v7a` и `x86_64`; 32-битный `x86`
+  не поддерживается.
 - Нет always-on VPN и kill switch.
 - Для AWG не отображаются байты/пакеты и TUN-адрес: официальная библиотека
   не отдаёт их в том же виде, что OpenVPN.

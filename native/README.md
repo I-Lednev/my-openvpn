@@ -59,7 +59,8 @@ implemented by the OpenVPN 3 client API and the config evaluator are available.
 The second engine uses `libwg-go.so` from the official
 `amnezia-vpn/awg-android` `v3.1.20260814` release. It is built upstream from
 `amneziawg-go/v3` and is copied unmodified into
-`android/jniLibs/arm64-v8a/` and `android/jniLibs/armeabi-v7a/`.
+`android/jniLibs/arm64-v8a/`, `android/jniLibs/armeabi-v7a/` and
+`android/jniLibs/x86_64/`.
 The Java tunnel layer is compiled from the same tag into
 `android/java/org/amnezia/awg/` (Apache-2.0); local modifications are listed in
 `NOTICE`. No separate rebuild script is needed: the official binary is used.
