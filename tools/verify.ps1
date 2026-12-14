@@ -125,12 +125,24 @@ if ($LASTEXITCODE -ne 0) { Fail "AmneziaWG parser test compilation failed" }
 & (Join-Path $Jdk 'bin\java.exe') -cp "$awgOut;$platform" Awg31ParserTest
 if ($LASTEXITCODE -ne 0) { Fail "AmneziaWG parser tests failed" }
 
-Write-Host "== 5/6 AWG integration in APK ==" -ForegroundColor Cyan
+$syncOut = Join-Path $env:LOCALAPPDATA 'myopenvpn-sync-url-test'
+if (Test-Path $syncOut) { Remove-Item $syncOut -Recurse -Force }
+New-Item -ItemType Directory -Force $syncOut | Out-Null
+& (Join-Path $Jdk 'bin\javac.exe') -encoding UTF-8 -source 17 -target 17 -nowarn `
+    -classpath $platform -d $syncOut `
+    (Join-Path $proj 'android\java\com\myopenvpn\app\SyncClient.java') `
+    (Join-Path $proj 'tools\SyncUrlTest.java')
+if ($LASTEXITCODE -ne 0) { Fail "sync URL test compilation failed" }
+& (Join-Path $Jdk 'bin\java.exe') -cp "$syncOut;$platform" SyncUrlTest
+if ($LASTEXITCODE -ne 0) { Fail "sync URL tests failed" }
+
+Write-Host "== 5/6 AWG/sync integration in APK ==" -ForegroundColor Cyan
 $tree = (& (Join-Path $bt 'aapt2.exe') dump xmltree --file AndroidManifest.xml $apk 2>&1) -join "`n"
 if ($tree -notmatch 'org\.amnezia\.awg\.backend\.GoBackend\$VpnService') {
     Fail "AWG VpnService is not declared in the manifest"
 }
 if ($tree -notmatch 'AwgKeepAliveService') { Fail "AWG keep-alive service is not declared" }
+if ($tree -notmatch 'SyncActivity') { Fail "SyncActivity is not declared in the manifest" }
 $dexBytes = $null
 $zip = [System.IO.Compression.ZipFile]::OpenRead($apk)
 try {
@@ -141,12 +153,13 @@ try {
 } finally { $zip.Dispose() }
 $dexText = [Text.Encoding]::ASCII.GetString($dexBytes)
 foreach ($needle in @('org/amnezia/awg/backend/GoBackend', 'com/myopenvpn/app/AwgEngine',
-                      'com/myopenvpn/app/AwgKeepAliveService')) {
+                      'com/myopenvpn/app/AwgKeepAliveService', 'com/myopenvpn/app/SyncActivity',
+                      'com/myopenvpn/app/SyncClient', 'com/myopenvpn/app/SyncStore')) {
     if ($dexText -notmatch [regex]::Escape($needle)) { Fail "classes.dex lacks $needle" }
 }
 $dexBytes = $null
 $dexText = $null
-Write-Host "AWG service/classes: OK"
+Write-Host "AWG/sync service/classes: OK"
 
 Write-Host "== 6/6 global rules isolation ==" -ForegroundColor Cyan
 $javaDir = Join-Path $proj 'android\java\com\myopenvpn\app'

@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
     private TextView splitSummary;
     private TextView heartbeatSummary;
     private TextView reconnectSummary;
+    private TextView syncSummary;
     private Button connectButton;
     private LinearLayout profilesBox;
     private LinearLayout splitCard;
@@ -309,6 +310,16 @@ public class MainActivity extends Activity {
             }
         });
 
+        LinearLayout syncCard = settingsCard("Синхронизация", "");
+        root.addView(syncCard);
+        Ui.margins(syncCard, 0, Ui.dp(this, 10), 0, 0);
+        syncCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, SyncActivity.class));
+            }
+        });
+
         LinearLayout logCard = settingsCard("Журнал движка", "OpenVPN 3: этапы подключения и ошибки");
         root.addView(logCard);
         Ui.margins(logCard, 0, Ui.dp(this, 10), 0, 0);
@@ -350,6 +361,8 @@ public class MainActivity extends Activity {
             heartbeatSummary = summaryView;
         } else if ("Автопереподключение".equals(title)) {
             reconnectSummary = summaryView;
+        } else if ("Синхронизация".equals(title)) {
+            syncSummary = summaryView;
         }
         return card;
     }
@@ -450,6 +463,14 @@ public class MainActivity extends Activity {
         }
         if (reconnectSummary != null) {
             reconnectSummary.setText(ReconnectConfig.summary(this));
+        }
+        if (syncSummary != null) {
+            if (SyncStore.loggedIn(this)) {
+                String user = SyncStore.username(this);
+                syncSummary.setText(user.isEmpty() ? "Вход выполнен" : user + " · вход выполнен");
+            } else {
+                syncSummary.setText("Не настроена");
+            }
         }
     }
 

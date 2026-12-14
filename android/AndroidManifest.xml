@@ -53,6 +53,12 @@
             android:label="@string/heartbeat_title"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".SyncActivity"
+            android:exported="false"
+            android:label="Синхронизация"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".AwgKeepAliveService"
             android:exported="false"
