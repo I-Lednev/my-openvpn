@@ -1,23 +1,28 @@
 import pytest
 
 from app import create_app
+from crypto import load_or_create_key
 from db import connect, init_db, create_user
 
 
 @pytest.fixture
 def client(tmp_path):
     db = str(tmp_path / "sync.db")
-    key = str(tmp_path / "master.key")
+    key_path = tmp_path / "master.key"
+    if key_path.exists():
+        key_path.unlink()
+    key = str(key_path)
+    load_or_create_key(key)
     c = connect(db)
     init_db(c)
-    create_user(c, "Ivan", "00001111")
+    create_user(c, "Ivan", "test-password")
     c.close()
     app = create_app(db, key, 30)
     app.config.update(TESTING=True)
     return app.test_client()
 
 
-def login(client, password="00001111"):
+def login(client, password="test-password"):
     return client.post("/api/login", json={"username": "Ivan", "password": password})
 
 
@@ -84,3 +89,36 @@ def test_content_is_encrypted_at_rest(client, tmp_path):
         if p.exists():
             raw += p.read_bytes()
     assert body.encode() not in raw
+
+
+def test_cyrillic_names_are_case_insensitive(client):
+    h = auth(client)
+    assert client.post("/api/configs", headers=h, json={
+        "name": "Дом", "type": "ovpn", "content": "x"}).status_code == 201
+    assert client.post("/api/configs", headers=h, json={
+        "name": "дом", "type": "ovpn", "content": "y"}).status_code == 409
+
+
+def test_logout_revokes_token(client):
+    h = auth(client)
+    assert client.get("/api/configs", headers=h).status_code == 200
+    assert client.post("/api/logout", headers=h).status_code == 200
+    assert client.get("/api/configs", headers=h).status_code == 401
+
+
+def test_config_limit(client):
+    h = auth(client)
+    for i in range(100):
+        r = client.post("/api/configs", headers=h, json={
+            "name": "cfg-%d" % i, "type": "ovpn", "content": "x"})
+        assert r.status_code == 201, (i, r.status_code, r.get_json())
+    r = client.post("/api/configs", headers=h, json={
+        "name": "cfg-100", "type": "ovpn", "content": "x"})
+    assert r.status_code == 409
+
+
+def test_app_refuses_missing_key(tmp_path):
+    db = str(tmp_path / "sync.db")
+    c = connect(db); init_db(c); c.close()
+    with pytest.raises(FileNotFoundError):
+        create_app(db, str(tmp_path / "missing.key"), 30)

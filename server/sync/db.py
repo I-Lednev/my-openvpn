@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS configs (
     id TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
     type TEXT NOT NULL,
     content_enc BLOB NOT NULL,
     size INTEGER NOT NULL,
@@ -32,8 +33,6 @@ CREATE TABLE IF NOT EXISTS configs (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_configs_user_name
-    ON configs(user_id, name COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_tokens_user ON tokens(user_id);
 """
 
@@ -57,6 +56,19 @@ def connect(db_path: str) -> sqlite3.Connection:
 
 def init_db(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    conn.execute("DROP INDEX IF EXISTS idx_configs_user_name")
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(configs)")}
+    if "name_key" not in cols:
+        conn.execute("ALTER TABLE configs ADD COLUMN name_key TEXT")
+        for row in conn.execute("SELECT id, name FROM configs").fetchall():
+            conn.execute(
+                "UPDATE configs SET name_key=? WHERE id=?",
+                (row["name"].casefold(), row["id"]),
+            )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_configs_user_name_key "
+        "ON configs(user_id, name_key)"
+    )
     conn.commit()
 
 
@@ -70,13 +82,17 @@ def create_user(conn: sqlite3.Connection, username: str, password: str) -> int:
 
 
 def set_password(conn: sqlite3.Connection, username: str, password: str) -> None:
-    cur = conn.execute(
-        "UPDATE users SET password_hash=? WHERE username=?",
-        (hash_password(password), username),
+    row = conn.execute(
+        "SELECT id FROM users WHERE username=?", (username,)
+    ).fetchone()
+    if row is None:
+        raise KeyError(username)
+    conn.execute("DELETE FROM tokens WHERE user_id=?", (row["id"],))
+    conn.execute(
+        "UPDATE users SET password_hash=? WHERE id=?",
+        (hash_password(password), row["id"]),
     )
     conn.commit()
-    if cur.rowcount == 0:
-        raise KeyError(username)
 
 
 def issue_token(conn: sqlite3.Connection, user_id: int, ttl_days: int = 30):
@@ -122,9 +138,10 @@ def create_config(conn, user_id: int, config_id: str, name: str, type_: str,
                   content_enc: bytes, size: int, sha256: str) -> None:
     now = _now()
     conn.execute(
-        "INSERT INTO configs(id, user_id, name, type, content_enc, size, sha256, "
-        "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-        (config_id, user_id, name, type_, content_enc, size, sha256, now, now),
+        "INSERT INTO configs(id, user_id, name, name_key, type, content_enc, size, "
+        "sha256, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (config_id, user_id, name, name.casefold(), type_, content_enc, size,
+         sha256, now, now),
     )
     conn.commit()
 
@@ -147,12 +164,21 @@ def get_config(conn: sqlite3.Connection, user_id: int, config_id: str):
 def update_config(conn, user_id: int, config_id: str, name: str, type_: str,
                   content_enc: bytes, size: int, sha256: str) -> bool:
     cur = conn.execute(
-        "UPDATE configs SET name=?, type=?, content_enc=?, size=?, sha256=?, "
-        "updated_at=? WHERE user_id=? AND id=?",
-        (name, type_, content_enc, size, sha256, _now(), user_id, config_id),
+        "UPDATE configs SET name=?, name_key=?, type=?, content_enc=?, size=?, "
+        "sha256=?, updated_at=? WHERE user_id=? AND id=?",
+        (name, name.casefold(), type_, content_enc, size, sha256, _now(),
+         user_id, config_id),
     )
     conn.commit()
     return cur.rowcount > 0
+
+
+def config_stats(conn: sqlite3.Connection, user_id: int):
+    return conn.execute(
+        "SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes "
+        "FROM configs WHERE user_id=?",
+        (user_id,),
+    ).fetchone()
 
 
 def delete_config(conn: sqlite3.Connection, user_id: int, config_id: str) -> bool:

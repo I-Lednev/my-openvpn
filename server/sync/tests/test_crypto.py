@@ -7,9 +7,9 @@ from crypto import (hash_password, verify_password, load_or_create_key,
 
 
 def test_password_hash_roundtrip():
-    h = hash_password("00001111")
+    h = hash_password("test-password")
     assert h.startswith("scrypt$32768$8$1$")
-    assert verify_password("00001111", h)
+    assert verify_password("test-password", h)
     assert not verify_password("wrong", h)
 
 

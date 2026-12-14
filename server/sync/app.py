@@ -64,7 +64,9 @@ def create_app(db_path: str, key_path: str, token_ttl_days: int = 30) -> Flask:
     app.config["SYNC_DB"] = db_path
     app.config["SYNC_KEY"] = key_path
     app.config["TOKEN_TTL_DAYS"] = token_ttl_days
-    app.config["MASTER_KEY"] = crypto.load_or_create_key(key_path)
+    # Fail fast: only `manage.py init` may create the key. Starting without
+    # it would orphan every stored config.
+    app.config["MASTER_KEY"] = crypto.load_key(key_path)
 
     @app.before_request
     def open_db_and_auth():
@@ -75,7 +77,7 @@ def create_app(db_path: str, key_path: str, token_ttl_days: int = 30) -> Flask:
         if not protected:
             return None
         header = request.headers.get("Authorization", "")
-        if not header.startswith("Bearer "):
+        if header[:7].lower() != "bearer ":
             return _error(401, "authorization required")
         token = header[7:].strip()
         if not token:
@@ -157,6 +159,9 @@ def create_app(db_path: str, key_path: str, token_ttl_days: int = 30) -> Flask:
         validated, error = _validate_payload(request.get_json(silent=True))
         if error:
             return _error(400, error)
+        stats = db.config_stats(g.db, g.user["id"])
+        if stats["count"] >= 100:
+            return _error(409, "config limit reached")
         name, type_, content = validated
         config_id = str(uuid.uuid4())
         plaintext = content.encode("utf-8")

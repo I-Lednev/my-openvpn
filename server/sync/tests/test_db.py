@@ -15,7 +15,7 @@ def conn(tmp_path):
 
 
 def test_user_and_token(conn):
-    uid = create_user(conn, "Ivan", "00001111")
+    uid = create_user(conn, "Ivan", "test-password")
     token, expires = issue_token(conn, uid)
     row = user_for_token(conn, token)
     assert row["username"] == "Ivan"
@@ -24,7 +24,7 @@ def test_user_and_token(conn):
 
 
 def test_config_crud_and_unique_name(conn):
-    uid = create_user(conn, "Ivan", "00001111")
+    uid = create_user(conn, "Ivan", "test-password")
     create_config(conn, uid, "id-1", "home", "ovpn", b"x", 1, "h")
     assert len(list_configs(conn, uid)) == 1
     assert get_config(conn, uid, "id-1")["name"] == "home"
@@ -43,11 +43,11 @@ def test_config_name_unique_per_user(conn):
     create_config(conn, b, "id-3", "home", "ovpn", b"x", 1, "h")
 
 
-def test_set_password(conn):
+def test_set_password_revokes_tokens(conn):
     uid = create_user(conn, "Ivan", "old")
     token, _ = issue_token(conn, uid)
     set_password(conn, "Ivan", "new")
     from crypto import verify_password
     row = conn.execute("select password_hash from users where id=?", (uid,)).fetchone()
     assert verify_password("new", row["password_hash"])
-    assert user_for_token(conn, token)["username"] == "Ivan"
+    assert user_for_token(conn, token) is None

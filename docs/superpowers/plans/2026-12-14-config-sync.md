@@ -62,9 +62,9 @@ from crypto import (hash_password, verify_password, load_or_create_key,
                     encrypt, decrypt)
 
 def test_password_hash_roundtrip():
-    h = hash_password("00001111")
+    h = hash_password("test-password")
     assert h.startswith("scrypt$32768$8$1$")
-    assert verify_password("00001111", h)
+    assert verify_password("test-password", h)
     assert not verify_password("wrong", h)
 
 def test_encrypt_decrypt_roundtrip(tmp_path):
@@ -165,7 +165,7 @@ def conn(tmp_path):
     return c
 
 def test_user_and_token(conn):
-    uid = create_user(conn, "Ivan", "00001111")
+    uid = create_user(conn, "Ivan", "test-password")
     token, expires = issue_token(conn, uid)
     row = user_for_token(conn, token)
     assert row["username"] == "Ivan"
@@ -173,7 +173,7 @@ def test_user_and_token(conn):
     assert user_for_token(conn, token) is None
 
 def test_config_crud_and_unique_name(conn):
-    uid = create_user(conn, "Ivan", "00001111")
+    uid = create_user(conn, "Ivan", "test-password")
     create_config(conn, uid, "id-1", "home", "ovpn", b"x", 1, "h")
     assert len(list_configs(conn, uid)) == 1
     assert get_config(conn, uid, "id-1")["name"] == "home"
@@ -242,12 +242,12 @@ from db import connect, init_db, create_user
 def client(tmp_path):
     db = str(tmp_path / "sync.db")
     key = str(tmp_path / "master.key")
-    c = connect(db); init_db(c); create_user(c, "Ivan", "00001111"); c.close()
+    c = connect(db); init_db(c); create_user(c, "Ivan", "test-password"); c.close()
     app = create_app(db, key, 30)
     app.config.update(TESTING=True)
     return app.test_client()
 
-def login(client, password="00001111"):
+def login(client, password="test-password"):
     r = client.post("/api/login", json={"username": "Ivan", "password": password})
     return r
 

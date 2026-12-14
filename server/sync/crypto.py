@@ -61,17 +61,24 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
+def load_key(path: str) -> bytes:
+    with open(path, "rb") as fh:
+        key = fh.read()
+    if len(key) != KEY_LEN:
+        raise ValueError("master key must be exactly 32 bytes")
+    return key
+
+
 def load_or_create_key(path: str) -> bytes:
     directory = os.path.dirname(os.path.abspath(path))
     os.makedirs(directory, exist_ok=True)
     if os.path.exists(path):
-        with open(path, "rb") as fh:
-            key = fh.read()
-        if len(key) != KEY_LEN:
-            raise ValueError("master key must be exactly 32 bytes")
-        return key
+        return load_key(path)
     key = os.urandom(KEY_LEN)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_BINARY"):
+        flags |= os.O_BINARY
+    fd = os.open(path, flags, 0o600)
     try:
         os.write(fd, key)
     finally:

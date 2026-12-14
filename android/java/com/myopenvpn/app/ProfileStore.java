@@ -202,7 +202,17 @@ public final class ProfileStore {
             List<Profile> list = readList(p);
             for (Profile pr : list) {
                 if (remoteId != null && remoteId.equals(pr.remoteId)) {
-                    pr.name = name;
+                    boolean nameTaken = false;
+                    for (Profile other : list) {
+                        if (!other.id.equals(pr.id)
+                                && other.name.equalsIgnoreCase(name)) {
+                            nameTaken = true;
+                            break;
+                        }
+                    }
+                    if (!nameTaken) {
+                        pr.name = name;
+                    }
                     pr.type = type == null || type.isEmpty() ? detectType(config) : type;
                     pr.config = config;
                     writeList(p, list);

@@ -165,7 +165,7 @@ AWG service/classes: OK
 `amnezia-vpn/awg-android` `v3.1.20260814`; JNI-символ
 `Java_org_amnezia_awg_GoBackend_awgTurnOn` присутствует, ELF AArch64.
 
-## Синхронизация конфигов (v1.4)
+## Синхронизация конфигов (v1.4 → v1.5)
 
 Сервер: `https://chat.l-chat.ru/vpn-sync` на `132.243.21.229`, отдельный
 systemd-сервис `myvpn-sync` (Flask + gunicorn, SQLite), nginx location с
@@ -175,8 +175,20 @@ rate-limit. Данные: `sync.db` и `master.key` — 0600.
 
 ```
 pytest tests -q
-15 passed
+19 passed
 ```
+
+Проверено дополнительно после ревью:
+
+- пароль ротирован; старый пароль → 401, новый → 200;
+- смена пароля удаляет все выданные токены (тест `test_set_password_revokes_tokens`);
+- имена уникальны с учётом Unicode (`Дом`/`дом` → 409);
+- лимит 100 конфигов (`test_config_limit`);
+- `create_app` падает, если `master.key` отсутствует, вместо создания
+  нового ключа;
+- бэкап-архив содержит `data/sync.db` и `data/master.key`, восстановление
+  кладёт их на место;
+- в репозитории нет реального пароля.
 
 Живой HTTPS-тест с ПК:
 

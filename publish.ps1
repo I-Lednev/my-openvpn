@@ -1,4 +1,4 @@
-# Builds, commits and publishes a GitHub release with the APK.
+﻿# Builds, commits and publishes a GitHub release with the APK.
 #
 #   .\publish.ps1
 #   .\publish.ps1 -VersionName 1.1 -VersionCode 2 -Notes "what changed"
@@ -43,7 +43,7 @@ $asset = Join-Path $out "My-OpenVPN-$name.apk"
 Copy-Item $apk $asset -Force
 
 if (-not $Notes) {
-    $Notes = "My OpenVPN $name`n`nTwo real engines in one app: OpenVPN 3 (libovpn3) and AmneziaWG 3.1 (libwg-go + official amnezia-vpn/awg-android). Only one profile is active at a time; every profile is labelled 'OpenVPN' or 'AmneziaWG' in the list. Import .ovpn or AmneziaWG .conf, per-app split tunneling works for both.`n`nNew in 1.4: optional config sync. Local VPN and profiles work without any login; the 'Синхронизация' screen can log in to our own HTTPS server, upload a profile, then download it on another device. Configs are encrypted at rest (AES-256-GCM), password is stored as a scrypt hash, access uses a 30-day bearer token. Sync is manual: upload/list/download/delete.`n`nOpenVPN was verified on an Android 13 emulator with a real profile (TLS 1.3, TUN, traffic, allow/deny UIDs, clean disconnect). AmneziaWG 3.1 config parsing and UAPI generation are covered by a desktop test; the native libwg-go.so is taken unmodified from the official AmneziaWG 3.1.20260814 release. The sync server passed pytest and live HTTPS upload/list/download/delete tests. See README.md for limitations and verification details. Server credentials are not published."
+    $Notes = "My OpenVPN $name`n`nTwo real engines in one app: OpenVPN 3 (libovpn3) and AmneziaWG 3.1 (libwg-go + official amnezia-vpn/awg-android). Only one profile is active at a time; every profile is labelled 'OpenVPN' or 'AmneziaWG' in the list. Import .ovpn or AmneziaWG .conf, per-app split tunneling works for both.`n`nNew in 1.5: optional config sync. Local VPN and profiles work without any login; the sync screen can log in to our own HTTPS server, upload a profile, then download it on another device. Configs are encrypted at rest (AES-256-GCM), password is stored as a scrypt hash, access uses a 30-day bearer token. Sync is manual: upload/list/download/delete. 1.5 also revokes tokens on password change, enforces Unicode-aware unique names, caps storage, fails fast on a missing master key, and fixes the backup/restore paths.`n`nOpenVPN was verified on an Android 13 emulator with a real profile (TLS 1.3, TUN, traffic, allow/deny UIDs, clean disconnect). AmneziaWG 3.1 config parsing and UAPI generation are covered by a desktop test; the native libwg-go.so is taken unmodified from the official AmneziaWG 3.1.20260814 release. The sync server passed pytest and live HTTPS upload/list/download/delete tests. See README.md for limitations and verification details. Server credentials are not published."
 }
 $notesFile = Join-Path $out 'notes.md'
 [IO.File]::WriteAllText($notesFile, $Notes, (New-Object Text.UTF8Encoding($false)))
@@ -61,6 +61,7 @@ if (Test-Path (Join-Path $proj '.git')) {
 }
 
 $tag = "v$name"
+$sha = (& $git -C $proj rev-parse HEAD).Trim()
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 & $gh release view $tag -R $repo 2>&1 | Out-Null
@@ -70,8 +71,10 @@ if ($LASTEXITCODE -eq 0) {
 }
 $ErrorActionPreference = $prevEap
 
-& $gh release create $tag $asset -R $repo --title "My OpenVPN $name" --notes-file $notesFile --latest
+& $gh release create $tag $asset -R $repo --target $sha --title "My OpenVPN $name" --notes-file $notesFile --latest
 if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
+$target = (& $gh release view $tag -R $repo --json targetCommitish -q .targetCommitish).Trim()
+if ($target -ne $sha) { throw "release target $target != $sha" }
 
 Write-Host ""
 Write-Host "  https://github.com/$repo/releases/tag/$tag" -ForegroundColor Green

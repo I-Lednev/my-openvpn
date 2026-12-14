@@ -508,6 +508,19 @@ public class SyncActivity extends Activity {
                         }
                     });
                 } catch (final Throwable t) {
+                    if (t instanceof SyncClient.SyncException
+                            && ((SyncClient.SyncException) t).code == 404) {
+                        ProfileStore.clearRemoteId(SyncActivity.this, c.id);
+                        ui(new Runnable() {
+                            @Override
+                            public void run() {
+                                setStatus("Конфиг уже удалён с сервера");
+                                refreshLocal();
+                                refreshRemote();
+                            }
+                        });
+                        return;
+                    }
                     ui(new Runnable() {
                         @Override
                         public void run() {
@@ -544,6 +557,12 @@ public class SyncActivity extends Activity {
             }
             if (e.code == 429) {
                 return "Слишком много попыток. Подождите и повторите.";
+            }
+            if (e.code == 400) {
+                return "Сервер отклонил данные. Проверьте конфиг.";
+            }
+            if (e.code >= 500) {
+                return "Ошибка сервера. Повторите позже.";
             }
             if (e.getMessage() != null && !e.getMessage().isEmpty()) {
                 return e.getMessage();
