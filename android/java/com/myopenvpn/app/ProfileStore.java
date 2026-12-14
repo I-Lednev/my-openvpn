@@ -27,13 +27,16 @@ public final class ProfileStore {
         public String config;
         public long added;
         public String type;
+        public String remoteId;
 
-        Profile(String id, String name, String config, long added, String type) {
+        Profile(String id, String name, String config, long added, String type,
+                String remoteId) {
             this.id = id;
             this.name = name;
             this.config = config;
             this.added = added;
             this.type = type == null || type.isEmpty() ? detectType(config) : type;
+            this.remoteId = remoteId == null ? "" : remoteId;
         }
 
         public boolean isAwg() {
@@ -85,7 +88,8 @@ public final class ProfileStore {
                 if (id.isEmpty() || config.isEmpty()) {
                     continue;
                 }
-                out.add(new Profile(id, name, config, o.optLong("added", 0L), o.optString("type", "")));
+                out.add(new Profile(id, name, config, o.optLong("added", 0L),
+                        o.optString("type", ""), o.optString("remote_id", "")));
             }
         } catch (Exception ignored) {
         }
@@ -101,6 +105,7 @@ public final class ProfileStore {
                 o.put("name", pr.name);
                 o.put("config", pr.config);
                 o.put("type", pr.type);
+                o.put("remote_id", pr.remoteId);
                 o.put("added", pr.added);
                 arr.put(o);
             } catch (Exception ignored) {
@@ -139,7 +144,75 @@ public final class ProfileStore {
             List<Profile> list = readList(p);
             String id = UUID.randomUUID().toString();
             String unique = uniqueName(list, name);
-            Profile pr = new Profile(id, unique, config, System.currentTimeMillis(), "");
+            Profile pr = new Profile(id, unique, config, System.currentTimeMillis(), "", "");
+            list.add(pr);
+            writeList(p, list);
+            if (activeId(c).isEmpty()) {
+                setActive(c, id);
+            }
+            return pr;
+        }
+    }
+
+    public static Profile findByRemoteId(Context c, String remoteId) {
+        if (remoteId == null || remoteId.isEmpty()) {
+            return null;
+        }
+        for (Profile p : list(c)) {
+            if (remoteId.equals(p.remoteId)) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    public static void setRemoteId(Context c, String id, String remoteId) {
+        synchronized (LOCK) {
+            SharedPreferences p = prefs(c);
+            List<Profile> list = readList(p);
+            for (Profile pr : list) {
+                if (pr.id.equals(id)) {
+                    pr.remoteId = remoteId == null ? "" : remoteId;
+                }
+            }
+            writeList(p, list);
+        }
+    }
+
+    public static void clearRemoteId(Context c, String remoteId) {
+        if (remoteId == null || remoteId.isEmpty()) {
+            return;
+        }
+        synchronized (LOCK) {
+            SharedPreferences p = prefs(c);
+            List<Profile> list = readList(p);
+            for (Profile pr : list) {
+                if (remoteId.equals(pr.remoteId)) {
+                    pr.remoteId = "";
+                }
+            }
+            writeList(p, list);
+        }
+    }
+
+    public static Profile upsertFromRemote(Context c, String remoteId, String name,
+                                           String type, String config) {
+        synchronized (LOCK) {
+            SharedPreferences p = prefs(c);
+            List<Profile> list = readList(p);
+            for (Profile pr : list) {
+                if (remoteId != null && remoteId.equals(pr.remoteId)) {
+                    pr.name = name;
+                    pr.type = type == null || type.isEmpty() ? detectType(config) : type;
+                    pr.config = config;
+                    writeList(p, list);
+                    return pr;
+                }
+            }
+            String id = UUID.randomUUID().toString();
+            String unique = uniqueName(list, name);
+            Profile pr = new Profile(id, unique, config, System.currentTimeMillis(),
+                    type, remoteId);
             list.add(pr);
             writeList(p, list);
             if (activeId(c).isEmpty()) {
