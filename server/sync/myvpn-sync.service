@@ -1,0 +1,26 @@
+[Unit]
+Description=My OpenVPN config sync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=myvpn-sync
+Group=myvpn-sync
+WorkingDirectory=/opt/myvpn-sync
+Environment=SYNC_DB=/opt/myvpn-sync/data/sync.db
+Environment=SYNC_KEY=/opt/myvpn-sync/data/master.key
+ExecStart=/opt/myvpn-sync/venv/bin/gunicorn -w 2 -b 127.0.0.1:8092 app:app
+UMask=0077
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/myvpn-sync/data /opt/myvpn-sync/backups
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
