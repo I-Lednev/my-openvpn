@@ -56,6 +56,18 @@ amneziawg-go
   The prebuilt libwg-go.so is taken from the official AmneziaWG 3.1.20260814
   Android release and is used unmodified.
 
+Sync server
+-----------
+
+server/sync (optional config sync; Python 3.13)
+  Flask 3.1 — BSD-3-Clause (https://flask.palletsprojects.com/)
+  Gunicorn 23 — MIT (https://gunicorn.org/)
+  cryptography 46 — Apache-2.0 OR BSD-3-Clause
+    (https://github.com/pyca/cryptography)
+  SQLite — public domain (https://sqlite.org/)
+  The server is deployed behind nginx on our VPS; it is not a remote
+  configuration service and is not contacted unless the user logs in.
+
 Build integration
 -----------------
 

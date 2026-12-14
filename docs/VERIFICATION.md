@@ -165,6 +165,47 @@ AWG service/classes: OK
 `amnezia-vpn/awg-android` `v3.1.20260814`; JNI-символ
 `Java_org_amnezia_awg_GoBackend_awgTurnOn` присутствует, ELF AArch64.
 
+## Синхронизация конфигов (v1.4)
+
+Сервер: `https://chat.l-chat.ru/vpn-sync` на `132.243.21.229`, отдельный
+systemd-сервис `myvpn-sync` (Flask + gunicorn, SQLite), nginx location с
+rate-limit. Данные: `sync.db` и `master.key` — 0600.
+
+Автотесты сервера:
+
+```
+pytest tests -q
+15 passed
+```
+
+Живой HTTPS-тест с ПК:
+
+```
+login ok, expires=2027-01-13T05:20:06Z
+upload id=..., size=67
+list count=1, has id=True
+download match=True
+delete ok=True
+after-delete: 404
+```
+
+Дополнительно:
+
+- 20 параллельных неверных логинов → `6 × 401` и `14 × 429`;
+  после паузы корректный вход снова работает;
+- `systemctl restart myvpn-sync` — конфиг, загруженный до рестарта,
+  по-прежнему в списке и скачивается;
+- маркер `PRIVATE-MARKER-...` не найден в файлах `data/`
+  (`grep` по `sync.db`, `-wal`, `-shm`), то есть в БД лежит шифротекст;
+- `http://` на `/vpn-sync/api/health` → `301` на HTTPS;
+- `SyncClient` (тот же Java-код, что в APK) на JVM против живого сервера:
+  login/list/upload/download/delete OK; удалённый `remoteId` при повторной
+  загрузке перепривязывается через POST, а не падает с 404.
+
+Android 1.4: `build.ps1` → exit 0; `verify.ps1` → `ALL CHECKS PASSED`,
+в APK есть `SyncActivity`, `SyncClient`, `SyncStore`; `SyncUrlTest` → OK.
+UI-проверка на устройстве не выполнялась: устройства не было.
+
 ## Что не проверено
 
 - Реальный ARM-телефон: не было подключённого устройства. ARM64/ARMv7
