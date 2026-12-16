@@ -53,13 +53,22 @@ namespace MyOpenVpnPc
         public MainForm()
         {
             Text = "My OpenVPN PC";
-            Width = 1000;
-            Height = 780;
-            MinimumSize = new Size(900, 700);
+            try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScroll = true;
             BackColor = Bg;
             ForeColor = TextColor;
             Font = new Font("Segoe UI", 9F);
             StartPosition = FormStartPosition.CenterScreen;
+            MinimumSize = new Size(720, 540);
+
+            float scale = 1f;
+            try { using var g = CreateGraphics(); scale = g.DpiX / 96f; } catch { }
+            if (scale <= 0) scale = 1f;
+            var wa = Screen.PrimaryScreen.WorkingArea;
+            Width = Math.Max(720, Math.Min(1000, (int)(wa.Width / scale) - 24));
+            Height = Math.Max(540, Math.Min(760, (int)(wa.Height / scale) - 24));
 
             try { Directory.CreateDirectory(VpnManager.DataDir); } catch { }
             try
@@ -85,35 +94,66 @@ namespace MyOpenVpnPc
 
         private void BuildUi()
         {
+            var root = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 4,
+                BackColor = Bg,
+                Padding = new Padding(18, 10, 18, 14)
+            };
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 54F));
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 46F));
+            Controls.Add(root);
+
+            // Header
+            var header = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0)
+            };
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 72F));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
+
+            var left = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                ColumnCount = 1,
+                RowCount = 4,
+                Margin = new Padding(0)
+            };
             var title = new Label
             {
                 Text = "My OpenVPN PC",
                 Font = new Font("Segoe UI", 20F, FontStyle.Bold),
                 ForeColor = TextColor,
                 AutoSize = true,
-                Location = new Point(24, 18)
+                Margin = new Padding(0)
             };
-            Controls.Add(title);
-
+            left.Controls.Add(title, 0, 0);
             var subtitle = new Label
             {
                 Text = "OpenVPN 3 и AmneziaWG 3.1 · только выбранные приложения идут через VPN",
                 ForeColor = Muted,
                 AutoSize = true,
-                Location = new Point(26, 60)
+                Margin = new Padding(2, 2, 0, 0)
             };
-            Controls.Add(subtitle);
-
+            left.Controls.Add(subtitle, 0, 1);
             _status = new Label
             {
                 Text = "Отключено",
                 ForeColor = Muted,
                 Font = new Font("Segoe UI", 11F, FontStyle.Bold),
                 AutoSize = true,
-                Location = new Point(26, 92)
+                Margin = new Padding(2, 6, 0, 0)
             };
-            Controls.Add(_status);
-
+            left.Controls.Add(_status, 0, 2);
             _connectBtn = new Button
             {
                 Text = "Подключить",
@@ -122,20 +162,30 @@ namespace MyOpenVpnPc
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 11F, FontStyle.Bold),
                 Size = new Size(220, 44),
-                Location = new Point(26, 122)
+                Margin = new Padding(0, 8, 0, 0),
+                Anchor = AnchorStyles.Left
             };
             _connectBtn.FlatAppearance.BorderSize = 0;
             _connectBtn.Click += async (s, e) => await ToggleConnect();
-            Controls.Add(_connectBtn);
+            left.Controls.Add(_connectBtn, 0, 3);
+            header.Controls.Add(left, 0, 0);
 
+            var right = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = false,
+                AutoSize = true,
+                Margin = new Padding(0),
+                Padding = new Padding(0, 6, 0, 0)
+            };
             var syncBtn = new Button
             {
                 Text = "Синхронизация",
                 BackColor = Card,
                 ForeColor = TextColor,
                 FlatStyle = FlatStyle.Flat,
-                Size = new Size(170, 36),
-                Location = new Point(784, 126)
+                Size = new Size(170, 36)
             };
             syncBtn.FlatAppearance.BorderColor = Color.FromArgb(0x2A, 0x36, 0x46);
             syncBtn.Click += (s, e) =>
@@ -143,18 +193,23 @@ namespace MyOpenVpnPc
                 using var form = new SyncForm(_profiles);
                 form.ShowDialog(this);
                 RefreshProfiles();
+                UpdateStatus();
             };
-            Controls.Add(syncBtn);
+            right.Controls.Add(syncBtn);
+            header.Controls.Add(right, 1, 0);
+            root.Controls.Add(header, 0, 0);
 
-            var profLabel = new Label
+            // Middle: two lists
+            var middle = new TableLayoutPanel
             {
-                Text = "Профили (активен только один)",
-                ForeColor = TextColor,
-                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
-                AutoSize = true,
-                Location = new Point(26, 186)
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 8, 0, 0)
             };
-            Controls.Add(profLabel);
+            middle.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            middle.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            middle.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             _profilesView = new ListView
             {
@@ -165,27 +220,19 @@ namespace MyOpenVpnPc
                 BackColor = Card,
                 ForeColor = TextColor,
                 BorderStyle = BorderStyle.FixedSingle,
-                Location = new Point(26, 212),
-                Size = new Size(450, 200)
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0)
             };
-            _profilesView.Columns.Add("Название", 300);
-            _profilesView.Columns.Add("Движок", 120);
-            _profilesView.SelectedIndexChanged += (s, e) => { };
-            Controls.Add(_profilesView);
+            _profilesView.Columns.Add("Название", 260);
+            _profilesView.Columns.Add("Движок", 110);
 
-            AddSmallButton("Импорт .ovpn / .conf", 26, 420, 170, ImportProfile);
-            AddSmallButton("Активировать", 204, 420, 120, ActivateSelected);
-            AddSmallButton("Удалить", 332, 420, 100, DeleteSelected);
-
-            var appsLabel = new Label
-            {
-                Text = "Приложения через VPN (остальные — напрямую)",
-                ForeColor = TextColor,
-                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
-                AutoSize = true,
-                Location = new Point(510, 186)
-            };
-            Controls.Add(appsLabel);
+            var profilePanel = MakeListPanel("Профили (активен только один)", _profilesView,
+                new[]
+                {
+                    ("Импорт .ovpn / .conf", (Action)ImportProfile),
+                    ("Активировать", ActivateSelected),
+                    ("Удалить", DeleteSelected)
+                });
 
             _appsList = new CheckedListBox
             {
@@ -193,18 +240,24 @@ namespace MyOpenVpnPc
                 ForeColor = TextColor,
                 BorderStyle = BorderStyle.FixedSingle,
                 CheckOnClick = true,
-                Location = new Point(510, 212),
-                Size = new Size(450, 200)
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0)
             };
             _appsList.ItemCheck += (s, e) =>
             {
                 if (_loadingApps) return;
                 BeginInvoke(new Action(SaveAppsFromList));
             };
-            Controls.Add(_appsList);
+            var appsPanel = MakeListPanel("Приложения через VPN (остальные — напрямую)", _appsList,
+                new[]
+                {
+                    ("Обновить список", (Action)RefreshApps),
+                    ("Добавить .exe", AddAppExe)
+                });
 
-            AddSmallButton("Обновить список", 510, 420, 150, RefreshApps);
-            AddSmallButton("Добавить .exe", 668, 420, 130, AddAppExe);
+            middle.Controls.Add(profilePanel, 0, 0);
+            middle.Controls.Add(appsPanel, 1, 0);
+            root.Controls.Add(middle, 0, 1);
 
             var logLabel = new Label
             {
@@ -212,9 +265,9 @@ namespace MyOpenVpnPc
                 ForeColor = TextColor,
                 Font = new Font("Segoe UI", 10F, FontStyle.Bold),
                 AutoSize = true,
-                Location = new Point(26, 466)
+                Margin = new Padding(0, 8, 0, 4)
             };
-            Controls.Add(logLabel);
+            root.Controls.Add(logLabel, 0, 2);
 
             _log = new TextBox
             {
@@ -224,27 +277,64 @@ namespace MyOpenVpnPc
                 BackColor = Color.FromArgb(0x0F, 0x15, 0x1D),
                 ForeColor = Color.FromArgb(0xC5, 0xD0, 0xDD),
                 BorderStyle = BorderStyle.FixedSingle,
-                Location = new Point(26, 492),
-                Size = new Size(934, 230),
-                Font = new Font("Consolas", 9F)
+                Dock = DockStyle.Fill,
+                Font = new Font("Consolas", 9F),
+                Margin = new Padding(0)
             };
-            Controls.Add(_log);
+            root.Controls.Add(_log, 0, 3);
         }
 
-        private void AddSmallButton(string text, int x, int y, int w, Action onClick)
+        private TableLayoutPanel MakeListPanel(string heading, Control list,
+            (string text, Action click)[] buttons)
         {
-            var b = new Button
+            var panel = new TableLayoutPanel
             {
-                Text = text,
-                BackColor = Color.FromArgb(0x1B, 0x26, 0x33),
-                ForeColor = TextColor,
-                FlatStyle = FlatStyle.Flat,
-                Size = new Size(w, 32),
-                Location = new Point(x, y)
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 3,
+                Margin = new Padding(0, 0, 8, 0)
             };
-            b.FlatAppearance.BorderColor = Color.FromArgb(0x2A, 0x36, 0x46);
-            b.Click += (s, e) => onClick();
-            Controls.Add(b);
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var label = new Label
+            {
+                Text = heading,
+                ForeColor = TextColor,
+                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
+                AutoSize = true,
+                Margin = new Padding(0, 0, 0, 6)
+            };
+            panel.Controls.Add(label, 0, 0);
+            panel.Controls.Add(list, 0, 1);
+
+            var flow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                WrapContents = true,
+                Margin = new Padding(0, 8, 0, 0),
+                Padding = new Padding(0)
+            };
+            foreach (var (text, click) in buttons)
+            {
+                var b = new Button
+                {
+                    Text = text,
+                    BackColor = Color.FromArgb(0x1B, 0x26, 0x33),
+                    ForeColor = TextColor,
+                    FlatStyle = FlatStyle.Flat,
+                    AutoSize = true,
+                    MinimumSize = new Size(100, 32),
+                    Margin = new Padding(0, 0, 8, 6)
+                };
+                b.FlatAppearance.BorderColor = Color.FromArgb(0x2A, 0x36, 0x46);
+                b.Click += (s, e) => click();
+                flow.Controls.Add(b);
+            }
+            panel.Controls.Add(flow, 0, 2);
+            return panel;
         }
 
         private Profile ActiveProfile => _profiles.FirstOrDefault(p => p.Id == _activeId);

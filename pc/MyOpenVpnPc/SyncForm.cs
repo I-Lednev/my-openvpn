@@ -61,8 +61,16 @@ namespace MyOpenVpnPc
         {
             _profiles = profiles;
             Text = "Синхронизация";
-            Width = 820;
-            Height = 640;
+            try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScroll = true;
+            float scale = 1f;
+            try { using var g = CreateGraphics(); scale = g.DpiX / 96f; } catch { }
+            if (scale <= 0) scale = 1f;
+            var wa = Screen.PrimaryScreen.WorkingArea;
+            Width = Math.Max(720, Math.Min(820, (int)(wa.Width / scale) - 24));
+            Height = Math.Max(560, Math.Min(640, (int)(wa.Height / scale) - 24));
             BackColor = Bg;
             ForeColor = TextColor;
             Font = new Font("Segoe UI", 9F);
