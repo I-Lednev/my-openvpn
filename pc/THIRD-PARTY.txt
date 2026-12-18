@@ -1,0 +1,36 @@
+My OpenVPN PC — third-party components bundled in the release archive
+====================================================================
+
+The PC application code in this repository is GPL-3.0-only (see ../LICENSE).
+The release archive also contains separate third-party programs and libraries.
+They are invoked as separate processes or loaded as separate libraries and keep
+their own licenses.
+
+OpenVPN 2.7.10 (runtime/openvpn/openvpn.exe, OpenSSL, LZO, LZ4, PKCS#11 helper)
+  https://github.com/OpenVPN/openvpn
+  License: GPL-2.0 with the OpenSSL exception.
+  Bundled as a separate executable; source is available from the pinned
+  upstream release v2.7.10.
+
+Wintun 0.14.1 (runtime/openvpn/wintun.dll, runtime/awg/wintun.dll)
+  https://www.wintun.net/
+  License: GPL-2.0 with the WireGuard exception.
+
+AmneziaWG Windows client 3.1.0 (runtime/awg/amneziawg.exe)
+  https://github.com/amnezia-vpn/amneziawg-windows-client
+  License: MIT.
+
+awg.exe (WireGuard tools for Windows, runtime/awg/awg.exe)
+  https://github.com/WireGuard/wireguard-windows
+  License: GPL-2.0.
+
+MinHook (compiled into hook64.dll)
+  https://github.com/TsudaKageyu/minhook
+  License: BSD-2-Clause.
+
+.NET 8 runtime (bundled into MyOpenVPN.exe)
+  https://github.com/dotnet/runtime
+  License: MIT.
+
+The full source for the application is published at:
+  https://github.com/I-Lednev/my-openvpn
